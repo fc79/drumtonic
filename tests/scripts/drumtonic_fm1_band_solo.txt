@@ -1,0 +1,24 @@
+# Drumtonic on the FM-1: the state band with a solo, its worst case (the debugging cycle, 2026-11-28). STEPS, P1 64
+# steps long, page 17-32, channel 10 CY, two channels in solo, P16 waiting, playing: "17-32" was drawn over STEPS.
+# The user's rule: with no room, after LEN and EXT, 17-32 goes (the segments over the grid show the page), then the
+# page's name on the left (STEPS): "10 CY  > SOLO BD+1  P1>16". bot: fields dropped * 2 + fits beside the left.
+# buttons: 1 OCT+ 8 HOME 11 SEQ 12 PLAY; encoder 6 PRESETS; black 1 = 0x2, 3 = 0x20, 10 = 0x400000; white 16 = 0x4000000
+50 btn 8
+100 btn 11
+200 enc 6 16
+400 keys 0x400000
+450 keys 0
+500 btn 1
+600 btn 12
+700 btndown 8
+750 keys 0x2
+800 keys 0
+850 keys 0x20
+900 keys 0
+950 keys 0x4000000
+1000 keys 0
+1050 btnup 8
+1100 expect 5 solo
+1110 expect 15 next
+2600 expect 9 bot
+2800 end

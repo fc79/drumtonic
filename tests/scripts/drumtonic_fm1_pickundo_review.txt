@@ -1,0 +1,83 @@
+# Drumtonic on the FM-1: the undo of a pattern picked, the debugging cycle (2026-11-28).
+# A: with HOME held, OCT- glows when a pick can be undone and OCT+ when it can be redone (they read the edits only).
+# B: a REC pass that goes on past a pick is newer than it: OCT- takes back the pass, the pick stays (before: the pick
+#    was taken back first, the pass kept).
+# C: a song's row asked for with SEL, then a pattern picked and undone at once: the jump comes back (it was lost).
+# D: a song cued on row 2, a pattern picked, the song edited (row 2 now starts a slot earlier), undone: PLAY starts
+#    at a row's first slot (P1), not halfway into one (P2: its first slot before, now a row's second).
+# (on a DAW's clock: drumtonic_fm1_pickundo_ext.)
+# led: 1 lit, 2 dim. undo / pundo: 1 OCT- has somewhere to go, 2 OCT+.
+# buttons: 0 OCT- 1 OCT+ 3 SEL 8 HOME 12 PLAY 13 REC; white 2 = 0x4, 5 = 0x80; encoders: 0 SELECT, 5 knob 4
+# (a first press only closes the opening)
+50 btn 8
+# A: P2 picked, stopped
+100 keys 0x4
+150 keys 0
+160 expect 1 pat
+200 btndown 8
+300 expect 2 led 0
+300 expect 0 led 1
+350 btn 0
+400 expect 0 pat
+450 expect 0 led 0
+450 expect 2 led 1
+500 btnup 8
+510 expect 0 view
+# B: on LIVE, PLAY, REC: knob 4 (FILTER) turned; P2 picked (white keys pick on LIVE, with REC too); FILTER again;
+# HOME + OCT-
+600 btn 12
+700 btn 13
+800 enc 5 3
+1400 keys 0x4
+1450 keys 0
+1460 expect 1 next
+1500 enc 5 3
+1700 btndown 8
+1750 btn 0
+1800 btnup 8
+1810 expect 0 rec
+1820 expect 2 undo
+1830 expect 3 pundo
+1840 expect 1 next
+# C: stop; song 1 cued on SONG, PLAY; SEL on row 3 (P3) asks for it as P1 ends; on LIVE P2 picked, undone at once
+1900 btn 12
+2000 song 1 1x1 2x1 3x1
+2100 btn 8
+2160 expect 7 view
+2200 btn 3
+2300 btn 12
+2400 enc 0 2
+2500 btn 3
+2600 btn 8
+2650 btn 8
+2660 expect 0 view
+2700 keys 0x4
+2750 keys 0
+2800 btndown 8
+2850 btn 0
+2900 btnup 8
+4600 expect 2 pat
+4700 btn 12
+# D: song 1: P1 | P2,P3; SONG, row 2, SEL (cued, stopped); LIVE: P5; song 1 becomes P1,P2 | P3; OCT-; PLAY
+4800 song 1 1x1 2,3x1
+4900 btn 8
+4910 expect 7 view
+5000 enc 0 -9
+5050 enc 0 1
+5060 expect 2 songel
+5100 btn 3
+5110 expect 1 slot
+5200 btn 8
+5250 btn 8
+5260 expect 0 view
+5300 keys 0x80
+5350 keys 0
+5360 expect 4 pat
+5400 song 1 1,2x1 3x1
+5500 btndown 8
+5550 btn 0
+5600 btnup 8
+5700 btn 12
+5800 expect 0 pat
+5900 btn 12
+6000 end

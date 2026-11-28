@@ -41,7 +41,7 @@ static void seq_play(void);
 static void seq_stop(void);
 static void seq_pattern(uint32_t p);
 static void seq_chain(const uint8_t *list, uint32_t n);
-static void seq_rec(uint32_t ch, uint32_t vel);
+static void seq_rec(uint32_t ch, uint32_t vel, uint32_t t);   /* (t: when the hit was made, TIMER4) */
 static int32_t seq_out_take(void);
 static uint32_t seq_clocks_due(void);
 static uint32_t seq_get(uint32_t pat, uint32_t ch, uint32_t st);

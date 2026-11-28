@@ -1,0 +1,18 @@
+# Drumtonic on the FM-1: a button held alone shows its guide after 400 ms (GUIDE_MS; 250 until 2026-11-25, the user:
+# too soon); let go before that, it is a tap and does what a tap does (FX: the FX page); after, only the guide.
+# buttons: 2 FX 11 SEQ (a first press only closes the opening)
+50 btn 11
+200 btn 11
+300 expect 3 view
+# FX held 350 ms: no guide yet, and letting go is a tap: the FX page
+500 btndown 2
+800 expect -1 guide
+850 btnup 2
+900 expect 6 view
+# SEQ held 450 ms: its guide from 400 ms, and letting go does nothing else (still on FX)
+1000 btndown 11
+1350 expect -1 guide
+1420 expect 11 guide
+1450 btnup 11
+1500 expect 6 view
+1600 end

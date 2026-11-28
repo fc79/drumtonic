@@ -98,9 +98,12 @@ typedef struct {
 } lane_t;                                       /* 72 B */
 typedef struct {
     uint8_t used, ch, param, rate;              /* rate: LFO_NRATE in time, or in Hz (sync 0) */
-    uint8_t shape, sync;                        /* LFO_TRI .. LFO_SH; 1 in time */
+    uint8_t shape, sync;                        /* LFO_TRI .. LFO_SH; LFO_FREE, LFO_SYNC (in time), LFO_TRIG (in time,
+                                                 * from each hit of its channel) */
     int8_t depth;                               /* -100..+100 % (100 % = +-64) */
     uint8_t rsv;
 } lfo_t;                                        /* 8 B */
 enum { LFO_TRI, LFO_SAW, LFO_SQR, LFO_SH, LFO_NSHAPE };
+enum { LFO_FREE, LFO_SYNC, LFO_TRIG };          /* (sync: 0 and 1 as saved before TRIG; an older Drumtonic plays TRIG
+                                                 * as SYNC) */
 #define LFO_NRATE 10u

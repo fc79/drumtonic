@@ -30,7 +30,7 @@
 | | level | after the distortion, square law |
 | | pan | constant power |
 | | choke | 0 none, 1..3: a hit silences the others of its group in ~10 ms |
-| | phase | the oscillator's start: 0 .. 90 degrees (more click) |
+| | phase | CLICK on the FM-1: the oscillator's start, 0 .. 90 degrees (more click); every hit starts so, a hit over a sound too (the old sound's last frame fades out under it in ~1 ms) |
 
 The velocity's gain is (velocity / 127)^(2 VEL / 127): for a given velocity each click of VEL adds the same number of
 dB (VEL 0: every velocity alike; VEL 127: a square law, velocity 45 plays 18 dB under 127, velocity 1 84 dB; VEL 100: 14 dB and 66 dB).

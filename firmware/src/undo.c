@@ -33,6 +33,11 @@ static struct {
     uint32_t kind, t, chk_t;
     char lbl[3][UNDO_LBL], now[UNDO_LBL];       /* each copy's: what going to it undoes / redoes; the gesture's */
 } undo = {-1, -1, -1};
+/* The order of the undo's two memories (2026-11-27): the edits' (above) and the patterns picked (ui_fm1.c, pick_*):
+ * each copy has the count of the step that made it, and HOME + OCT- / OCT+ goes to the newer of the two (so a pattern
+ * picked after an edit is undone first, then the edit, and OCT+ redoes them the other way round) */
+static uint32_t undo_n;                         /* the steps so far: each copy's stamp */
+static uint32_t undo_at[3];                     /* the edits' copies' stamps */
 
 static void undo_take(uint32_t i)
 {
@@ -122,12 +127,15 @@ static int8_t undo_spare(void)                  /* a copy neither key goes to */
 static void undo_commit(void)                   /* the gesture changed something: its state before is OCT-'s */
 {
     undo.back = undo.work;
+    undo_at[undo.back] = ++undo_n;
     memcpy(undo.lbl[undo.back], undo.now, UNDO_LBL);
     undo.done = 1;
 }
-static void undo_close(void)
+static void undo_close(void)                    /* the gesture ends: a change it made is stamped as it ends (a REC pass
+                                                 * that went on past a pattern picked is newer than the pick) */
 {
     if (undo.open && !undo.done && !undo_same((uint32_t)undo.work)) undo_commit();
+    else if (undo.open && undo.done) undo_at[undo.back] = ++undo_n;
     undo.open = 0;
 }
 static void undo_open(uint32_t kind, const char *lbl)
@@ -172,6 +180,12 @@ static int undo_go(int32_t d, char *lbl)
     memcpy(undo.lbl[w], undo.lbl[*to], UNDO_LBL);
     memcpy(lbl, undo.lbl[w], UNDO_LBL);
     *other = w;                                 /* the state left: the other key's (what it held before is gone) */
+    undo_at[w] = ++undo_n;
     *to = -1;
     return 0;
+}
+static uint32_t undo_stamp(int32_t d)           /* the stamp of the copy OCT- (d < 0) / OCT+ goes to, 0: none */
+{
+    int8_t i = d < 0 ? undo.back : undo.fwd;
+    return i < 0 ? 0u : undo_at[i];
 }

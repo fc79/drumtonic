@@ -1,0 +1,51 @@
+# Drumtonic on the FM-1: the meters (2026-11-26, asked by the user): the level into the limiter and the limiter's cut
+# (MASTER, MIX's MST, COMP, a MASTER knob's bubble) and each channel's level after its LEVEL and PAN (MIX, LIVE), in dB:
+# a peak shows at once and falls 20 dB/s. P1 at 120: BD 4 hits a bar, LT none; DRIVE, FILTER and RESO push the master
+# into the limiter (+5.7 dB into it, its cut seen). Probes: dB x 10, -1200 silent; mpkin / mlimin / cpkin: 1 when in lo..hi.
+# buttons: 2 FX (again: the next bank; the 5th press MASTER, the 6th COMP) 4 ENV (MIX) 8 HOME 12 PLAY; encoders 2-4
+# knobs 1-3 (MASTER: DRIVE FILTER RESO)
+50 btn 8
+60 expect 1 mpkin -1200 -1200
+60 expect 1 cpkin 0 -1200 -1200
+100 btn 12
+600 shot
+1500 expect 1 mpkin -250 -50
+1500 expect 1 cpkin 0 -250 -100
+1500 expect 1 cpkin 3 -400 -200
+1500 expect 1 cpkin 5 -1200 -1200
+1500 expect 0 mlim
+1600 btn 4
+2000 shot
+2100 btn 2
+2150 btn 2
+2200 btn 2
+2250 btn 2
+2300 btn 2
+2900 shot
+2950 enc 2 3
+3000 shot
+3100 enc 2 40
+3150 enc 2 40
+3200 enc 2 40
+3250 enc 2 40
+3300 enc 3 -12
+3400 enc 4 40
+3450 enc 4 40
+3500 enc 4 40
+4700 shot
+4700 expect 1 mpkin 1 200
+4700 expect 1 mlimin 1 100
+4800 btn 2
+5300 shot
+5300 expect 1 cinhin -150 -30
+5400 btn 12
+5500 btn 2
+5550 btn 2
+5600 btn 2
+5650 btn 2
+5700 btn 2
+9000 shot
+9000 expect 1 mpkin -1200 -600
+9000 expect 1 cpkin 0 -1200 -600
+9000 expect 0 mlim
+9100 end

@@ -29,19 +29,19 @@ answers NO and SEL answers YES, shown in large letters in the order the two butt
 
 1. **A button, a page.** A button opens its page; pressed again, it opens the page's next bank. The open page's
    button is lit, and the others that open something glow.
-2. **The knobs accelerate.** Turned slowly they move one step a click. Turned faster they move 2, 4 and up to 6
-   steps a click, so a quick turn crosses 0-127 in about a turn and a half. TEMPO, SWING, RATE, MICRO, switches and short
-   ranges always move one step.
+2. **The knobs accelerate.** Turned slowly they move one step a click. Turned faster they move 2, 4 and up to 6 steps a
+   click, so a quick turn crosses 0-127 in about a turn and a half. TEMPO, SWING, RATE, MICRO, switches and short ranges
+   always move one step.
 3. **The black keys 1-10 are the channels.** On LIVE they mute; on every other page they pick the channel. They
    light the same way everywhere: bright when the channel plays, dim when silent, dark when muted. The chosen
-   channel blinks while stopped. While playing, it stays lit and dips on each hit; the white keys show the playhead
+   channel blinks while stopped. A channel in solo blinks slowly, and the others stay dark. While playing, it stays lit and dips on each hit; the white keys show the playhead
    the same way. Black key 11 held with white keys sets the channel's accents.
-4. **The three encoders on the left** work on every page. SELECT picks the channel (1-10, then ALL, and round again to 1). On SEQ,
-   PRESETS sets the part's length and ALGORITHM shifts its steps. In a list, SELECT picks the row and ALGORITHM sets
-   the value.
+4. **The three encoders on the left** work on every page. SELECT picks the channel (1-10, then ALL, and round again to
+   1). On SEQ, PRESETS sets the part's length and ALGORITHM shifts its steps. In a list, SELECT picks the row and
+   ALGORITHM sets the value.
 5. **Hold a step and turn.** On SOUND, a knob locks that step's value (a p-lock). ALGORITHM sets its condition.
-6. **Hold a button to see what it does.** Any button held alone for a quarter of a second (except SEL, PLAY and REC)
-   shows a guide over the page, one gesture per row; letting it go then does nothing else.
+6. **Hold a button to see what it does.** Any button held alone for 0.4 s (except SEL, PLAY and REC) shows a guide over
+   the page, one gesture per row; letting it go then does nothing else. A shorter press is a tap.
 
 <p align="center"><img src="screens/guide.png" width="240" alt="HOME held: its guide"></p>
 
@@ -62,6 +62,11 @@ answers NO and SEL answers YES, shown in large letters in the order the two butt
   (a wider cut every 16). It is grey, and white while a next pattern waits: it changes when the bar is full.
 - **Chains.** Hold a pattern key and tap others: a chain, played in that order.
 - **Mute.** The black keys mute the channels (LIVE is the only page where they do).
+- **Solo.** HOME + a black key plays that channel alone, from any page; HOME + another black key adds it to the solo,
+  and HOME + a soloed key takes it out. A channel in solo has a white `S` over its column, and the names of the channels
+  it silences turn dark grey (a muted name stays red). The bottom band says `SOLO BD` (`SOLO BD+1` with two) on every
+  page, and the soloed black key blinks slowly.
+- **Meters.** Each channel's column shows how loud it plays, in its colour (see [Meters](#meters)).
 - **Knobs**: TEMPO, SWING, and the master filter's RESO and FILTER.
 - **The kit.** The pattern's kit is shown at the top right, large enough to read standing up. `KIT 3*` means it
   has edits not yet saved, and `>KIT 1` shows the next pattern's kit.
@@ -99,8 +104,8 @@ A **song** is a list of rows played one after the other. A row is a pattern or a
   and the black keys' lights show the row's mutes). When a row starts, its mutes become the ones you hear; you can
   still change them by hand until the next row. A song where no row has mutes leaves your mutes as they are.
 - **Tempo.** Knob 1 sets the song's tempo. A song takes the tempo playing when it gets its first row.
-- **Copy, insert, delete.** GLO pressed and let go copies the row chosen, GLO + SEL inserts the copy there, GLO + REC deletes the
-  row. On END, GLO + REC clears the whole song after **CLEAR SONG 2?** (SEL yes, HOME no).
+- **Copy, insert, delete.** GLO pressed and let go copies the row chosen, GLO + SEL inserts the copy there, GLO + REC
+  deletes the row. On END, GLO + REC clears the whole song after **CLEAR SONG 2?** (SEL yes, HOME no).
 - **From a chain.** An empty song with a chain just made on LIVE says `SEL: FROM THE CHAIN`: SEL on END makes that
   chain its first row.
 - `SONG FULL` says a song has its 64 patterns (a chain too long for what is left is cut there).
@@ -117,14 +122,13 @@ counting: a pattern or a chain picked then starts in time, when that silent patt
 It starts when the pattern playing ends, as usual, and the song stays as it is: SEL on a row plays it again. On the
 SONG page the white keys write, so leave from LIVE or with HOME.
 
-**Recording a song by playing it.** On SONG press REC (a song with rows asks **REPLACE SONG 2?** first). The bottom
-band turns red, `REC SONG 2`. Now the white keys launch patterns and chains and the black keys mute, as on LIVE, and
-the song writes itself as you play: each time a pattern or a chain goes round whole, its row's times go up; leave a
-chain halfway and the patterns played make a row of their own. Mutes are taken a pattern at a time: a mute changed in
-a pattern's last quarter counts from the next pattern (pressed just before the bar, it lands on the bar). You can go
-to LIVE and back while recording. The song being recorded can't be edited meanwhile (`END REC TO EDIT`); other
-songs can. REC or STOP ends it (so does opening another page, or a full song: the music goes
-on), and the song keeps the tempo playing.
+**Recording a song by playing it.** On SONG press REC (a song with rows asks **REPLACE SONG 2?** first). The bottom band
+turns red, `REC SONG 2`. Now the white keys launch patterns and chains and the black keys mute, as on LIVE, and the song
+writes itself as you play: each time a pattern or a chain goes round whole, its row's times go up; leave a chain halfway
+and the patterns played make a row of their own. Mutes are taken a pattern at a time: a mute changed in a pattern's last
+quarter counts from the next pattern (pressed just before the bar, it lands on the bar). You can go to LIVE and back
+while recording. The song being recorded can't be edited meanwhile (`END REC TO EDIT`); other songs can. REC or STOP
+ends it (so does opening another page, or a full song: the music goes on), and the song keeps the tempo playing.
 
 ### SEQ: STEPS
 
@@ -140,10 +144,14 @@ A tap turns a step on or off. An empty step turns on as you press it, so you can
 
 - **Knobs**: RATE (1/16, 1/16T, 1/32, 1/8T), MICRO, REPEAT (note repeat's rate) and QUANT. While you hold a step,
   knobs 3 and 4 are RATCH and RAMP; let go and they are REPEAT and QUANT again.
-- **QUANT** pulls the chosen channel's micro timing toward the grid as it plays (with ALL selected, every
-  channel's): 0 % plays it as recorded, 100 % on the grid. The steps keep their timing, so turning back gives it
-  back; the cells show what you hear, and MICRO with a step held shows the timing as recorded. GLO + QUANT puts it
-  back to 0 %. SAVE keeps QUANT as it is, with the patterns.
+- **QUANT** pulls a channel's micro timing toward the grid as it plays: 0 % plays it as recorded, 100 % on the
+  grid. The steps keep their timing, so turning back gives it back; the cells show what you hear, and MICRO with a
+  step held shows the timing as recorded. Each channel of each pattern has its own QUANT; another pattern keeps its
+  own. SAVE keeps QUANT as it is, with the patterns.
+  - With one channel selected, QUANT shows and changes that channel's only; GLO + QUANT puts it back to 0 %.
+  - With ALL selected, QUANT shows the highest of the channels' values, and turning it gives every channel that
+    value plus the turn: with CH at 30 % and SD at 100 %, ALL shows 100 %, and turning it down to 90 % puts both
+    at 90 %. GLO + QUANT puts every channel back to 0 %. To keep different amounts, set each channel on its own.
 - **Part length.** PRESETS sets the chosen part's length: 1, 2, 3, 4, 5, 6, 8, 12, 16, 24, 32 or 64 steps (with
   ALL selected, every part's). A longer length copies the steps, and going back gives the original. Parts of
   different lengths loop on their own, and the next pattern starts at the end of the longest part.
@@ -157,12 +165,12 @@ A tap turns a step on or off. An empty step turns on as you press it, so you can
   time, going round from 8 back to 1. The cell shows a dot. A ratchet always plays to its last hit.
 - **RAMP.** With a ratchet of 2 hits or more, hold its step and turn RAMP: each hit louder or softer than the one
   before. DOWN 1 % to 100 % (shown `-1%` to `-100%`) starts at the step's velocity and goes down, at 100 % to the
-  softest; UP 1 % to 100 % (`+1%` to `+100%`) starts low and comes up to the step's velocity. FLAT, in the middle,
-  plays every hit alike. How much softer a hit sounds is the sound's VEL (OSC's and NOISE's, see
-  [DRUMS.md](DRUMS.md)): at VEL 0 every hit sounds alike. One click is 1 %, turning faster moves further, and the knob pauses at FLAT before crossing
+  softest; UP 1 % to 100 % (`+1%` to `+100%`) starts low and comes up to the step's velocity. FLAT, in the middle, plays
+  every hit alike. How much softer a hit sounds is the sound's VEL (OSC's and NOISE's, see [DRUMS.md](DRUMS.md)): at VEL
+  0 every hit sounds alike. One click is 1 %, turning faster moves further, and the knob pauses at FLAT before crossing
   to the other side. The bar grows from the middle: left for DOWN, right for UP. On a step of one hit the band says
-  `RATCH FIRST`, and a ratchet set back to one hit loses its RAMP. A RAMP uses one of the places that knob motion
-  and p-locks share, one for each channel of a pattern that has any (`MOTION FULL` when none is left).
+  `RATCH FIRST`, and a ratchet set back to one hit loses its RAMP. A RAMP uses one of the places that knob motion and
+  p-locks share, one for each channel of a pattern that has any (`MOTION FULL` when none is left).
 - **Note repeat.** A tap on ARP turns it on (`RPT 1/4` in the bottom band) and another turns it off; leaving SEQ
   turns it off too. While it is on, a black key repeats its channel while held: a hit at once, then evenly at the
   rate. The rates are 1/4, 1/4T, 1/8, 1/8T, 1/16, 1/16T, 1/32 and 1/32T, set with REPEAT or ARP held + white keys
@@ -196,7 +204,9 @@ with its name and sends.
 
 <p align="center"><img src="screens/mix.png" width="240" alt="MIX"></p>
 
-Every channel's level and meter. The black keys pick the channel, and the knobs are its LEVEL, REV and DLY (the
+Every channel's level and meter. In each column the coloured bar is the channel's LEVEL and the white one how loud
+it plays; the last column, **MST**, is the mix going into the limiter, with the limiter's cut in amber coming down
+from the top (see [Meters](#meters)). The black keys pick the channel, and the knobs are its LEVEL, REV and DLY (the
 sends) and PAN.
 
 The 16 white keys are the **kits** 1-16, and the row of 16 squares under the meters shows them in the same order:
@@ -214,9 +224,29 @@ plays; SAVE stores every kit, and its LED blinks while any kit has edits not sav
 
 <p align="center"><img src="screens/lfo.png" width="240" alt="LFO"></p>
 
-The pattern's 8 LFOs. To put one on a knob, hold LFO and turn that knob. SELECT picks an LFO; the knobs are RATE
-(1/32 to 16 bars when synced, 0.05 to 20 Hz when free), SHAPE (triangle, saw, square, sample & hold), DEPTH
-(-100 to +100 %) and SYNC.
+The pattern's 8 LFOs. To put one on a knob, hold LFO and turn that knob. SELECT picks an LFO. Each row shows
+the channel and knob it moves, then its RATE, TRIG when it is on, SHAPE and DEPTH (`1/16 TRIG S&H +20`). LFOs
+move only while the pattern plays. The four knobs:
+
+- **RATE**: how long one cycle lasts, from 1/32 to 16 bars (SYNC and TRIG) or from 0.05 to 20 Hz (FREE).
+- **SHAPE**: TRI (triangle), SAW, SQR (square) or S&H (sample & hold).
+- **DEPTH**: how far the LFO moves its knob, from -100 to +100 %. A minus turns the shape upside down.
+- **SYNC**: when a cycle starts. The values are SYNC, TRIG and FREE, from left to right.
+  - **SYNC**: in time with the bars, counted from PLAY.
+  - **TRIG**: again at every hit of the LFO's channel: its steps, each hit of a ratchet, the keys and MIDI.
+    Between two hits the LFO keeps looping at its RATE. Until the channel's first hit it runs as on SYNC.
+    Each hit starts the shape from its beginning: TRI and SAW from the bottom, SQR from the top.
+  - **FREE**: at its own speed in Hz, whatever the tempo.
+
+**Sample & hold** picks a random value between -DEPTH and +DEPTH and keeps it until the next one. It picks a new
+value at the end of every cycle, and on TRIG at every hit too:
+
+- **On SYNC**, once per RATE, in time, whether the channel plays or not. On 1/16 the value changes every 16th.
+- **On FREE**, once per RATE in Hz: on 4 Hz, four times a second.
+- **On TRIG**, at every hit of the channel. RATE then only sets how long a value lasts while the channel is silent:
+  - RATE longer than the gap between two hits (1 BAR on a hat that plays eighths): one new value per hit, and
+    only then. This is the usual setting, for a hit that is different every time.
+  - RATE shorter than the gap (1/32 on the same hat): a new value at every hit, and more between the hits.
 
 ### FX: REVERB, REVERB 2, DELAY, DELAY 2, MASTER, COMP
 
@@ -244,18 +274,39 @@ FX again or OCT+ opens the next bank, OCT- the one before. The sends are on MIX 
   to full stereo (100 %).
 - **DELAY**: time as a note value, feedback, tone and TAPE (0 is a clean digital delay; turned up, it adds wow,
   flutter and saturation).
-- **DELAY 2**: HP IN, a high-pass on what goes into the delay shown as its cutoff in Hz, ping-pong, and TO REV:
-  how much of the delay's echo goes on into the reverb (0 % none, 100 % all of it), so the echoes fade into the
-  space. It is saved with the kit; a kit saved with an earlier version starts at 0 %. Like the
-  reverb, the delay returns at unity gain.
+- **DELAY 2**: HP IN, a high-pass on what goes into the delay shown as its cutoff in Hz, ping-pong, and TO REV: how much
+  of the delay's echo goes on into the reverb (0 % none, 100 % all of it), so the echoes fade into the space. It is
+  saved with the kit; a kit saved with an earlier version starts at 0 %. BITS crushes the echo as it leaves the
+  delay: OFF, then 12 down to 1 bit (the delay itself keeps 14 bits). Each
+  repeat is crushed once, and TO REV takes the echo as it is heard; it is saved with the kit, OFF in an older one.
+  Like the reverb, the delay returns at unity gain.
 - **MASTER**: DRIVE; FILTER, a 24 dB/octave low-pass below the middle and high-pass above it (shown L1-L64,
-  OFF, H1-H63); RESO, from none to a peak of +17 dB.
+  OFF, H1-H63; its cutoff and RESO glide to the knob in about 15 ms, so a sweep is smooth; turned to OFF it opens
+  up and then fades to the dry sound, and from OFF it comes in open and closes to the knob, with no click); RESO,
+  from none to a peak of +17 dB; GAIN dB, from -24 to +12 dB in half dB, the level into the
+  limiter (it stops at 0 dB on the way across; a kit saved with an earlier version is at 0 dB). The page shows the
+  level going into the limiter and how much the limiter takes off; turning a MASTER knob shows the level under its
+  value.
 - **COMP**: THRESH, RATIO (1:1 is off), ATTACK and RELEASE in ms, with a soft knee and automatic make-up. PRESETS
   is the sidechain high-pass (OFF, 60, 90, 150 Hz), so the kick drives it less. ALGORITHM is dry/wet, for parallel
-  compression. The page shows the gain reduction.
+  compression. The page shows the level going into the compressor, with THRESH as an amber line on it, and the gain
+  reduction.
 
-The master's chain, in order: the channels and the two returns, DRIVE, COMP, FILTER, then a look-ahead limiter
-that is always on. It does nothing under -0.2 dBFS and stops every peak at the ceiling.
+The master's chain, in order: the channels and the two returns, DRIVE, COMP, FILTER, GAIN, then a look-ahead
+limiter that is always on. It does nothing under -0.2 dBFS and stops every peak at the ceiling.
+
+### Meters
+
+The meters show peaks in dB, where 0 dB is the loudest the output can carry. A bar jumps up at once and falls 60 dB
+a second; a tick holds its highest point for 2 seconds.
+
+- **The master** (MASTER, MIX's MST column, COMP): -24 to +3 dB. A grey line marks the limiter's ceiling (-0.2 dB):
+  past it the bar turns red, and the red part is what the limiter takes off. The limiter's cut is shown in amber,
+  0 to 24 dB, as COMP's gain reduction.
+- **The channels** (MIX, LIVE): -72 to +3 dB, after each channel's LEVEL and PAN, the louder side.
+- The MASTER knob, the volume of the jack, comes after them: turning it does not move the meters.
+- They read a sample now and then, not every one, so they cost the sound engine nothing: a hat's or a cymbal's peak
+  may read a few dB low.
 
 ## Buttons and gestures
 
@@ -266,30 +317,36 @@ that is always on. It does nothing under -0.2 dBFS and stops every peak at the c
 | SAVE | saves everything: the sound, the 16 kits, the 32 patterns (with their QUANT) and the 8 songs. It works while playing too; the sound goes on |
 | SEL | held: FILL. In a question: yes (HOME: no). In a list: run the row (SONG: play from it) |
 | ARP | HOME: beat repeat. SEQ: note repeat. A step held: its ratchet, 1 to 8 hits |
-| MASTER | the volume |
+| MASTER | the volume of the jack (headphones, line); USB audio stays at full level |
 | GLO, let go with nothing else pressed | copy what the page shows: the step held, the channel's part on STEPS, its sound on SOUND, the LFO on LFO, the row on SONG, otherwise the pattern (`COPIED` / `STEP 3`). Held, its guide says what letting go copies and what a key pastes |
 | GLO + a key | paste there what you copied before (a step copied: a white key on STEPS or SOUND, on any channel) |
 | GLO + REC | clear; on MIX, erase the kit playing; on SONG, delete the row (on END, the song) |
 | GLO + a knob | remove that knob's motion and LFO |
 | HOME + a white key | pick a pattern from any page |
-| HOME + a black key | solo the channel |
+| HOME + a black key | solo the channel (again: out of the solo) |
 | HOME + REC | the pattern as last saved |
 | HOME + OCT- / OCT+ | undo / redo |
 
 **Knob motion.** With REC on and the pattern playing, turn a sound knob: the movement is recorded on the steps it
 passes and plays back gliding from step to step. Turned without REC, the knob takes over for one pass.
 
-**Playing by hand.** On SEQ and EDIT a black key plays its channel while stopped; while playing, only with REC
-on, and then the hit is recorded. With REC on, the white keys 1-10 are the channels (except on LIVE and SONG). The keys
-have no velocity: a hit by hand plays at 100, and accents come from the steps. A hit goes on the nearest step;
-with SETTINGS > REC on FREE it also keeps how early or late it came, up to half a step, as that step's micro timing
-(over what the step had). The same goes for notes over MIDI and for note repeat.
+**Playing by hand.** On SEQ and EDIT a black key plays its channel while stopped; while playing, only with REC on, and
+then the hit is recorded. With REC on, the white keys 1-10 are the channels (except on LIVE and SONG). The keys have no
+velocity: a hit by hand plays at 100, and accents come from the steps. A hit goes on the step nearest to what you were
+hearing when you pressed the key; with SETTINGS > REC on FREE it also keeps how early or late it came, up to half a
+step, as that step's micro timing (over what the step had). The same goes for notes over MIDI (from when the FM-1 takes
+them) and for note repeat. A hit by hand leaves the jack about 9 to 11 ms after the key.
 
-**Undo.** HOME + OCT- goes back to before the last change, and HOME + OCT+ goes forward again. It covers the
-patterns, motion, p-locks, conditions, micro timing, QUANT, LFOs, the sounds, the kit's sends and the effects. It does
-not cover the tempo, mute, solo, SETTINGS, the songs, or what is already saved. A change is one button press, a knob or an
-encoder until 1 s without a click, the keys until 2 s without a tap, or one REC pass. Undo is kept in memory
-until power-off.
+**Undo.** HOME + OCT- goes back to before the last change, and HOME + OCT+ goes forward again. It covers the patterns,
+motion, p-locks, conditions, micro timing, QUANT, LFOs, the sounds, the kit's sends and the effects. It does not cover
+the tempo, mute, solo, SETTINGS, the songs, or what is already saved. A change is one button press, a knob or an encoder
+until 1 s without a click, the keys until 2 s without a tap, or one REC pass. Undo is kept in memory until power-off.
+
+Undo also takes back a pattern picked (on LIVE or with HOME + a white key, playing or stopped): HOME + OCT- brings
+back the pattern, chain or song that was playing before (`UNDO` / `PATTERN`), and HOME + OCT+ the one picked again.
+A pick still waiting is taken back at once; once it plays, the one before comes back at the end of the pattern, as a
+pick does. A song comes back at its row and round. Picks and changes share one order: HOME + OCT- takes back the
+newest of the two. Not while a song is being recorded.
 
 **At power-on** the first pattern plays under a playhead, then the screen shows the name, the version and the
 identity until a key or a button is pressed (that press only closes it).
@@ -299,7 +356,13 @@ identity until a key or a button is pressed (that press only closes it).
 - **In**, over USB and the TRS jack: notes 36-45 on any channel play channels 1-10, and record with REC on.
 - **Out**, over USB: every hit the sequencer plays and every channel hit by hand, as notes 36-45 on channel 10,
   plus the clock (24 a quarter), START and STOP.
-- **USB audio**: the computer sees the FM-1 as a stereo audio input and records exactly what it plays.
+- **USB audio**: the computer sees the FM-1 as a 16-bit stereo audio input and records what it plays (its 24 bits
+  rounded to 16 with dither), at full level whatever the MASTER knob says, about 9 ms late.
+- **Timing**, measured on a Mac: as the master, the FM-1 sends each clock and note when its sound leaves the jack
+  (within about 0.5 ms); following a computer's clock, the jack plays within about 2 ms of each clock. USB audio is
+  1.8 ms behind the jack, and the Mac reports that much more latency for it, so a DAW that compensates its inputs
+  lines the two up. The first hit after a computer's START is 7 to 11 ms late (a sound takes 7.3 ms to come out):
+  start playback a bar before what you record.
 
 ## The processor
 
@@ -310,11 +373,10 @@ what runs.
 
 ## What is kept
 
-SAVE writes the sound, its sends and effects, the 16 kits and the 32 patterns with their lanes and LFOs. The
-settings (kit, tempo, pattern, channel, clock) and the 8 songs are saved with SAVE too, and nothing else is written by
-itself. SAVE is lit while a song has changes. A
-kit is written as soon as you save it on MIX or erase it, and so is a library sound when you save or delete one;
-the sound goes on while they are written.
+SAVE writes the sound, its sends and effects, the 16 kits and the 32 patterns with their lanes and LFOs. The settings
+(kit, tempo, pattern, channel, clock) and the 8 songs are saved with SAVE too, and nothing else is written by itself.
+SAVE is lit while a song has changes. A kit is written as soon as you save it on MIX or erase it, and so is a library
+sound when you save or delete one; the sound goes on while they are written.
 
 These are the places the FM-1 firmwares share: the settings and the songs at 0xFC000, kits 1-8 and the patterns at
 0xF4000-0xF9FFF, the library at 0x97000 and 0x9B000, kits 9-16 at 0x9F000. An earlier Drumtonic still finds
@@ -326,8 +388,8 @@ Drumtonic reports itself as `FM-1_987`.
 ## Backup and restore
 
 A backup keeps everything SAVE writes in one small file (`.dtbak`, about 19 KB): the settings and the songs, the 16
-kits, the 32 patterns with their lanes and LFOs, and the sound library. It holds what was saved, not edits made since the last
-SAVE. You can keep it on the computer, put it back later, or send it to someone else with an FM-1.
+kits, the 32 patterns with their lanes and LFOs, and the sound library. It holds what was saved, not edits made since
+the last SAVE. You can keep it on the computer, put it back later, or send it to someone else with an FM-1.
 
 **From the browser.** Open the installer page in Chrome or Edge, go to the **Backup** tab and connect the FM-1 over
 USB.

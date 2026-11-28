@@ -1,0 +1,24 @@
+# Drumtonic on the FM-1 following a MIDI clock: a DAW that loops sends STOP and START at once; the FM-1 must play on
+# from the downbeat, not stop (2026-11-25: START moved into the ISR, STOP still in the main loop, could take the
+# STOP after the START). Also STOP alone stops, CONTINUE goes on.
+# (a first press only closes the opening; HOME twice: SETTINGS, ALGORITHM on CLOCK: EXT)
+50 btn 8
+200 btn 8
+250 btn 8
+300 enc 1 1
+400 btn 8
+410 expect 0 view
+1000 clock 120 600
+1500 midi 0xFA 0 0
+1700 expect 1 run
+3000 midi 0xFC 0 0
+3000 midi 0xFA 0 0
+3100 expect 1 run
+3100 expect 0 playstep
+4000 midi 0xFC 0 0
+4100 expect 0 run
+4500 midi 0xFB 0 0
+4600 expect 1 run
+5000 midi 0xFC 0 0
+5100 expect 0 run
+5200 end

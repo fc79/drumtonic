@@ -1,0 +1,38 @@
+# Drumtonic on the FM-1: GAIN on MASTER's knob 4 (2026-11-26, asked by the user): -24 to +12 dB in half dB (fx 29:
+# 0..72, 48 is 0 dB, a kit without it at 0 dB), after the filter, into the limiter and its meter; turning across 0 dB
+# it stops there, then goes on after a pause (350 ms, as FILTER at OFF).
+# buttons: 2 FX (the 5th press MASTER) 8 HOME 12 PLAY; encoder 5: knob 4
+50 btn 8
+60 expect 48 fx 29
+100 btn 12
+200 btn 2
+250 btn 2
+300 btn 2
+350 btn 2
+400 btn 2
+1400 expect 1 mholdin -130 -60
+1500 enc 5 -1
+1550 expect 47 fx 29
+1600 enc 5 -1
+1700 enc 5 -1
+1800 enc 5 -1
+1900 enc 5 -1
+1950 expect 43 fx 29
+2000 shot
+# up across 0 dB: it stops there, a second click within 350 ms stays, the next one after goes on
+2100 enc 5 1
+2150 enc 5 1
+2200 enc 5 1
+2250 enc 5 1
+2300 enc 5 1
+2310 expect 48 fx 29
+2320 enc 5 1
+2330 expect 48 fx 29
+2800 enc 5 1
+2810 expect 49 fx 29
+# +12 dB: the level into the limiter 12 dB up, the limiter at work
+2900 enc 5 20
+2950 expect 72 fx 29
+3600 expect 1 mholdin -40 30
+3950 shot
+4000 end

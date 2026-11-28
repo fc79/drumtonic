@@ -142,7 +142,13 @@ static struct {
     uint8_t chain_view;                         /* (the page the chain gesture began on) */
     uint8_t clip_kind, clip_pat, clip_ch, clip_step, clip_lfo;
     uint8_t lib_row;
-    float gr;                                   /* the COMP page's meter: dB of reduction, held and falling 20 dB/s */
+    float gr;                                   /* the COMP page's meter: dB of reduction, held and falling 60 dB/s */
+    float mpk, mhold, lim;                      /* the meters (meters_tick), dB, held and falling 60 dB/s: the peak into the
+                                                 * limiter, its highest of 2 s, the limiter's cut (>= 0) */
+    float cpk[DRUM_NCH], chold[DRUM_NCH];       /* each channel's peak after its level and pan, its highest of 2 s */
+    uint32_t mhold_t, chold_t[DRUM_NCH];        /* (when each hold was taken) */
+    float cin, cinh;                            /* COMP's: the compressor's input, its highest of 2 s */
+    uint32_t cin_t;
     uint32_t gr_t;                            /* the library's row: SND_LIB's, then the user's (LIB_USER) */
     uint32_t enc_t[7], enc_rate[7], djf_t, micro_t, ramp_t;   /* (micro_t: MICRO stopped at 0 then, 0: not; ramp_t:
                                                  * RAMP at FLAT) */
@@ -195,12 +201,14 @@ static const bank_t BANK_LFO[1] = {{"LFO", {{R_LFO, 0}, {R_LFO, 1}, {R_LFO, 2}, 
 #define NFXB 6u                                 /* FX's banks */
 #define B_REV2 1u                               /* REVERB and REVERB 2 (0, 1): TYPE on ALGORITHM, its name large */
 #define B_COMP 5u                               /* FX's COMP page: its meter, MIX on ALGORITHM */
+#define B_MASTER 4u                             /* FX's MASTER page: the level into the limiter and its cut */
 static const bank_t BANK_FX[NFXB] = {
     {"REVERB", {FXP(FX_RV_DECAY), FXP(FX_RV_PRE), FXP(FX_RV_SIZE), FXP(FX_RV_TONE)}},   /* (no RETURN: unity, fx.c) */
     {"REVERB 2", {FXP(FX_RV_HPF), FXP(FX_RV_MOD), FXP(FX_RV_WIDTH), NOK}},
     {"DELAY", {FXP(FX_DL_TIME), FXP(FX_DL_FDBK), FXP(FX_DL_TONE), FXP(FX_DL_TAPE)}},
-    {"DELAY 2", {FXP(FX_DL_HPF), FXP(FX_DL_PING), FXP(FX_DL_REV), NOK}},   /* (no RETURN: fixed, fx.c) */
-    {"MASTER", {FXP(FX_M_DRIVE), FXP(FX_M_FILTER), FXP(FX_M_RESO), NOK}},
+    {"DELAY 2", {FXP(FX_DL_HPF), FXP(FX_DL_PING), FXP(FX_DL_REV), FXP(FX_DL_BITS)}},   /* (no RETURN: fixed, fx.c; BITS
+                                                 * 2026-11-26) */
+    {"MASTER", {FXP(FX_M_DRIVE), FXP(FX_M_FILTER), FXP(FX_M_RESO), FXP(FX_M_GAIN)}},   /* (GAIN: 2026-11-26) */
     {"COMP", {FXP(FX_M_THRESH), FXP(FX_M_RATIO), FXP(FX_M_ATTACK), FXP(FX_M_RELEASE)}}};
 static const struct { const bank_t *b; uint8_t n; const char *name; } VIEWS[NVIEW] = {
     {BANK_LIVE, 1, "LIVE"}, {BANK_SET, 1, "SETTINGS"}, {BANK_MIX, 1, "MIX"}, {BANK_STEPS, 1, "STEPS"},
@@ -261,6 +269,10 @@ static void quant_set(uint32_t pat, int32_t v)  /* QUANT to v %: the channel's; 
     v = v < 0 ? 0 : v > 100 ? 100 : v;
     for (c = 0; c < DRUM_NCH; c++) if (!one_ch() || c == set.ch) mot_quant[pat % SEQ_NPAT][c] = (uint8_t)v;
 }
+/* the LFO's SYNC knob: three places, left to right SYNC, TRIG, FREE (the user's order, 2026-11-26), one a click */
+static const uint8_t LFO_POS[3] = {LFO_SYNC, LFO_TRIG, LFO_FREE};
+static const char *const LFO_POS_N[3] = {"SYNC", "TRIG", "FREE"};
+static uint32_t lfo_pos(uint32_t sync) { return sync == LFO_SYNC ? 0u : sync == LFO_TRIG ? 1u : 2u; }
 static int32_t pref_get(const pref_t *r)
 {
     uint32_t ch = knob_ch(r) % DRUM_NCH, pat = cur_pat();
@@ -275,7 +287,7 @@ static int32_t pref_get(const pref_t *r)
     case R_TEMPO: return set.bpm;
     case R_SWING: return seq_song.p[pat].swing;
     case R_RATE: return seq_song.p[pat].rate;
-    case R_LFO: return !l->used ? 0 : r->a == 0 ? l->rate : r->a == 1 ? l->shape : r->a == 2 ? l->depth : l->sync;
+    case R_LFO: return !l->used ? 0 : r->a == 0 ? l->rate : r->a == 1 ? l->shape : r->a == 2 ? l->depth : lfo_pos(l->sync);
     case R_MICRO: return ui.held >= 0 && one_ch() ? micro_of(mot_get(pat, ch, P_MICRO, (uint32_t)ui.held)) : 0;
     case R_NREP: return ui.nr_rate;
     case R_QUANT: return (int32_t)quant_get(pat);
@@ -294,7 +306,7 @@ static uint32_t pref_bar(const pref_t *r)       /* 0..127 for the bar under the 
     case R_SWING: return (uint32_t)(v - 50) * 127u / 25u;
     case R_RATE: return (uint32_t)v * 127u / 3u;
     case R_NREP: return (uint32_t)v * 127u / (NR_N - 1u);
-    case R_LFO: return r->a == 0 ? (uint32_t)v * 127u / 9u : r->a == 1 ? (uint32_t)v * 127u / 3u : r->a == 2 ? (uint32_t)(v + 100) * 127u / 200u : v ? 127u : 0u;
+    case R_LFO: return r->a == 0 ? (uint32_t)v * 127u / 9u : r->a == 1 ? (uint32_t)v * 127u / 3u : r->a == 2 ? (uint32_t)(v + 100) * 127u / 200u : (uint32_t)v * 127u / 2u;
     case R_MICRO: return (uint32_t)(v + MICRO_MAX) * 127u / (2u * MICRO_MAX);
     case R_QUANT: return (uint32_t)v * 127u / 100u;
     case R_RATCH: return (uint32_t)(v - 1) * 127u / (RATCH_MAX - 1u);
@@ -352,6 +364,13 @@ static void pref_text(char *s, const pref_t *r)
     case R_FX:
         if (r->a == FX_M_FILTER) { if (v < 64) catn(cat(s, "L"), 64 - v); else if (v > 64) catn(cat(s, "H"), v - 64); else cat(s, "OFF"); }   /* (short: one size of figures, LP / HP 1-63) */
         else if (r->a == FX_M_THRESH) catn(s, (v * 48 + 63) / 127 - 48);   /* dB, -48..0 (fx.c c_thr) */
+        else if (r->a == FX_DL_BITS) { if (v) catn(s, 13 - v); else cat(s, "OFF"); }   /* (right: fewer bits) */
+        else if (r->a == FX_M_GAIN) {           /* half dB: "+3", "-1.5", "0"; "dB" in the name ("-23.5dB" is wider
+                                                 * than a knob's cell) */
+            int32_t h = v - (int32_t)FX_GAIN0, a = h < 0 ? -h : h;
+            s = catn(cat(s, h > 0 ? "+" : h < 0 ? "-" : ""), a / 2);
+            if (a & 1) cat(s, ".5");
+        }
         else if (r->a == FX_M_ATTACK || r->a == FX_M_RELEASE) {   /* the times fx.c sets: 0.1 .. 100 ms, 10 .. 1500 ms */
             uint32_t t = (uint32_t)((r->a == FX_M_ATTACK ? 1.0f * fx_exp2(fx_pot((uint32_t)v) * 9.966f) : 100.0f * fx_exp2(fx_pot((uint32_t)v) * 7.229f)) + 0.5f);   /* (tenths of a ms) */
             if (t < 100u) cat(catn(cat(catn(s, (int32_t)(t / 10u)), "."), (int32_t)(t % 10u)), "ms");
@@ -387,7 +406,7 @@ static void pref_text(char *s, const pref_t *r)
         if (r->a == 0) cat(s, (l->sync ? LFO_SYNC_N : LFO_HZ_N)[v % LFO_NRATE]);
         else if (r->a == 1) cat(s, LFO_SHAPE_N[v & 3]);
         else if (r->a == 2) cat(catn(cat(s, v > 0 ? "+" : ""), v), "%");
-        else cat(s, v ? "SYNC" : "FREE");
+        else cat(s, LFO_POS_N[v % 3]);
         break;
     case R_MICRO:                               /* the step held's, in 24ths (short: the big figures; the state band
                                                  * spells it, "-2/24"); no step held: - */
@@ -472,14 +491,17 @@ static void pref_set(const pref_t *r, int32_t e)
     }
     case R_FX:
         v = (int32_t)fx_get(kitx + X_FX, r->a);
-        if (r->a == FX_M_FILTER && v != 64 && ((v < 64) != (v + e < 64) || v + e == 64) && fm1_ms - ui.djf_t > 350u) {
-            v = 64;                             /* across: it stops at OFF; a pause, then on to the other side */
+        {
+        const int32_t mid = r->a == FX_M_FILTER ? 64 : r->a == FX_M_GAIN ? (int32_t)FX_GAIN0 : -1;   /* (GAIN's 0 dB too) */
+        if (mid >= 0 && v != mid && ((v < mid) != (v + e < mid) || v + e == mid) && fm1_ms - ui.djf_t > 350u) {
+            v = mid;                            /* across: it stops at OFF (0 dB); a pause, then on to the other side */
             ui.djf_t = fm1_ms;
-        } else if (r->a == FX_M_FILTER && v == 64 && fm1_ms - ui.djf_t < 350u) {
+        } else if (mid >= 0 && v == mid && fm1_ms - ui.djf_t < 350u) {
             ui.djf_t = fm1_ms;
             return;
         } else {
             v += e;
+        }
         }
         v = v < 0 ? 0 : v > FX_P[r->a].max ? FX_P[r->a].max : v;
         fx_set(kitx + X_FX, r->a, (uint32_t)v);
@@ -552,7 +574,7 @@ static void pref_set(const pref_t *r, int32_t e)
         if (r->a == 0) { v = l->rate + (e > 0 ? 1 : -1); l->rate = (uint8_t)(v < 0 ? 0 : v >= (int32_t)LFO_NRATE ? LFO_NRATE - 1u : (uint32_t)v); }
         else if (r->a == 1) { v = l->shape + (e > 0 ? 1 : -1); l->shape = (uint8_t)(v < 0 ? 0 : v >= LFO_NSHAPE ? LFO_NSHAPE - 1 : v); }
         else if (r->a == 2) { v = l->depth + e; l->depth = (int8_t)(v < -100 ? -100 : v > 100 ? 100 : v); }
-        else l->sync = e < 0;
+        else { v = (int32_t)lfo_pos(l->sync) + (e > 0 ? 1 : -1); l->sync = LFO_POS[v < 0 ? 0 : v > 2 ? 2 : v]; }
         return;
     }
 }
@@ -1097,8 +1119,119 @@ static void sr_event(uint32_t v)
     }
     sr_show();
 }
+/* ---- the undo of a pattern picked (the user, 2026-11-27): a white key on LIVE or HOME + white puts what was playing
+ * in the undo's second memory, so HOME + OCT- goes back to it: the pattern, a chain, or a song with its row and round
+ * (newest first with the edits: undo.c, undo_n). Its own three copies, as the edits': OCT-'s, OCT+'s and the gesture's
+ * (a chain: from its first key to the last let go). Not during REC SONG: a pick there is a row of the song (forgotten
+ * as it starts). */
+typedef struct {
+    uint8_t pat, setpat, n, stop, cue, at, el, round;   /* the pattern asked for (seq.next), set.pat (the pattern SAVE
+                                                 * keeps for power-on); the list: its slots (0: none), stops at its end,
+                                                 * its place */
+    uint8_t jump, ended;                        /* a song's row asked for with SEL (its slot + 1, 0: none); the list had
+                                                 * stopped at its end (a DAW's clock: silent) */
+    int8_t song;                                /* the song it is (its slots: arr), -1: a chain (below) */
+    uint8_t chain[SEQ_NCHAIN];
+} pick_st_t;
+static pick_st_t pick_st[3];
+static uint32_t pick_at[3];                     /* their stamps (undo_n) */
+static struct { int8_t back, fwd, work; uint8_t open; } pick = {-1, -1, -1, 0};
+
+static void pick_take(pick_st_t *d)
+{
+    uint32_t n = seq_list_n(), i;
+    memset(d, 0, sizeof *d);
+    d->pat = seq.next;
+    d->setpat = set.pat;
+    d->song = -1;
+    if (!n) return;
+    d->stop = (seq.list & SEQ_STOP) != 0;
+    d->cue = seq.list_cue; d->at = seq.list_at; d->el = seq.list_el; d->round = seq.list_round;
+    d->ended = seq.ended && seq_end_set == seq_set_n;
+    if (song_on >= 0 && seq.list == song_list) {
+        d->song = song_on; d->n = (uint8_t)n;
+        if (seq.jump_req != seq_jump_done) d->jump = (uint8_t)(seq.jump_slot + 1u);
+        return;
+    }
+    i = 0;
+    if (n <= SEQ_NCHAIN && !d->stop) {          /* a chain made by hand: one element for ever */
+        for (; i < n; i++) {
+            const seq_slot_t *l = &seq_list_l()[i];
+            if (l->rep || l->mute || (i && (l->pat & SEQ_EL))) break;
+            d->chain[i] = (uint8_t)(l->pat & (SEQ_NPAT - 1u));
+        }
+    }
+    if (i == n) { d->n = (uint8_t)n; return; }
+    memset(d, 0, sizeof *d);                    /* (a song's list left playing by REC SONG: it is not kept, so the
+                                                 * pattern playing comes back) */
+    d->pat = seq.pat;
+    d->setpat = set.pat;
+    d->song = -1;
+}
+static void pick_put(const pick_st_t *d)
+{
+    seq_slot_t s[ARR_NSLOT];
+    uint32_t n = 0, i;
+    if (d->n && d->song >= 0) n = song_slots(&arr[d->song % ARR_NSONG], s);
+    else {
+        for (i = 0; i < d->n; i++) { s[i].pat = d->chain[i]; s[i].rep = 0; s[i].mute = 0; }
+        n = d->n;
+    }
+    if (!n) seq_pattern(d->pat);                /* (a song emptied since: the pattern) */
+    else {
+        seq_list_put(s, n, d->song >= 0 ? arr[d->song % ARR_NSONG].end == ARR_STOP : 0u, d->cue, d->at, d->el, d->round,
+                     d->pat, d->ended);   /* (ended, a pick still waiting: silent as it was; one playing already:
+                                                 * the slot before plays once more, then the end) */
+        if (d->song >= 0) { song_on = d->song; song_list = seq.list; }
+        if (d->jump) { seq.jump_slot = (uint8_t)(d->jump - 1u); seq.jump_req++; song_bpm_wait = 1; }
+    }
+    set.pat = d->setpat;
+}
+static int8_t pick_spare(void)
+{
+    int8_t i;
+    for (i = 0; i < 3; i++) if (i != pick.back && i != pick.fwd) return i;
+    return 0;
+}
+static void pick_begin(void)                    /* a pick's first key, before it is made */
+{
+    if (sr.on) return;
+    pick.work = pick_spare();
+    pick_take(&pick_st[pick.work]);
+    pick.open = 1;
+}
+static void pick_end(void)                      /* after it (and as a chain's keys are let go): changed, OCT-'s */
+{
+    pick_st_t now;
+    if (!pick.open || sr.on) return;
+    pick_take(&now);
+    now.setpat = pick_st[pick.work].setpat;     /* (the one playing picked again: no step, whatever was edited) */
+    if (!memcmp(&now, &pick_st[pick.work], sizeof now)) return;
+    pick.back = pick.work;
+    pick_at[pick.back] = ++undo_n;
+    pick.open = 0;
+}
+static void pick_forget(void) { pick.back = pick.fwd = -1; pick.open = 0; }
+static uint32_t pick_stamp(int32_t d)           /* as undo_stamp: the copy OCT- / OCT+ goes to; none during REC SONG */
+{
+    int8_t i = d < 0 ? pick.back : pick.fwd;
+    return i < 0 || sr.on ? 0u : pick_at[i];
+}
+static void pick_go(int32_t d)                  /* HOME + OCT- / OCT+ to a pick's copy (pick_stamp said there is one) */
+{
+    int8_t *to = d < 0 ? &pick.back : &pick.fwd, *other = d < 0 ? &pick.fwd : &pick.back, w;
+    pick.open = 0;
+    w = pick_spare();
+    pick_take(&pick_st[w]);
+    pick_put(&pick_st[*to]);
+    *other = w;
+    pick_at[w] = ++undo_n;
+    *to = -1;
+}
+
 static void sr_start(void)                      /* REC on SONG (after REPLACE SONG n? if it has rows) */
 {
+    pick_forget();                              /* (its picks are its rows) */
     memset(&sr, 0, sizeof sr);
     memset(&arr[ui.song % ARR_NSONG], 0, sizeof arr[0]);
     sr.song = ui.song % ARR_NSONG;
@@ -1522,8 +1655,10 @@ static void pattern_key(uint32_t w)
     ui.chain_view = ui.view;
     ui.chain[0] = (uint8_t)p;
     ui.chain_n = 1;
+    pick_begin();
     seq_pattern(p);
     set.pat = (uint8_t)p;
+    pick_end();
 }
 static void white_down(uint32_t w)
 {
@@ -1548,8 +1683,10 @@ static void white_down(uint32_t w)
     }
     if (ui.btn >> BTN_HOME & 1u) {              /* HOME + a white key: that pattern, from anywhere */
         ui.btn_used |= 1u << BTN_HOME;
+        pick_begin();
         seq_pattern(ui.pbank * 16u + w);
         set.pat = (uint8_t)(ui.pbank * 16u + w);
+        pick_end();
         big_n("PATTERN", "P", (int32_t)(ui.pbank * 16u + w) + 1);
         return;
     }
@@ -1616,6 +1753,7 @@ static void white_up(uint32_t w)
             uint32_t i;
             for (i = 0; i < ui.chain_n && i < 6u; i++) p = catn(cat(p, " "), ui.chain[i] + 1);
             seq_chain(ui.chain, ui.chain_n);
+            pick_end();
             say(s);
         }
         ui.chain_key = -1;
@@ -1684,9 +1822,14 @@ static uint32_t undo_combo(uint32_t i)          /* OCT- / OCT+ with HOME held: u
 static void undo_key(int32_t d)
 {
     char l[UNDO_LBL];
+    uint32_t te, tp;
     if (rec) rec = 0;                           /* (a REC pass ends: what it recorded is the change undone) */
     ui.held = -1;
-    if (undo_go(d, l)) big("NOTHING", d < 0 ? "TO UNDO" : "TO REDO", 1);
+    undo_close();
+    te = undo_stamp(d);
+    tp = pick_stamp(d);
+    if (tp > te) { pick_go(d); big(d < 0 ? "UNDO" : "REDO", "PATTERN", 0); }   /* (the newer of the two memories) */
+    else if (undo_go(d, l)) big("NOTHING", d < 0 ? "TO UNDO" : "TO REDO", 1);
     else big(d < 0 ? "UNDO" : "REDO", l, 0);
 }
 static void btn_down(uint32_t i)
@@ -1895,7 +2038,15 @@ static void ui_input(void)
         }
     for (i = 0; i < UI_NKEY; i++) {
         if ((kp | kr) >> i & 1u) undo_event(UK_KEYS, 2000u, "STEPS");
-        if (kp >> i & 1u) { if (key_role[i] & 0x10u) white_down(key_role[i] & 15u); else black_down(key_role[i] & 15u); }
+        if (kp >> i & 1u) {
+            hit_t = key_down_t[i];              /* (REC: the hit where it was heard when the key went down) */
+            hit_t_on = 1;
+            hit_pre = live_did[i] != live_took[i];   /* (the key scan started its hit: live_down) */
+            live_took[i] = live_did[i];
+            if (key_role[i] & 0x10u) white_down(key_role[i] & 15u); else black_down(key_role[i] & 15u);
+            hit_t_on = 0;
+            hit_pre = 0;
+        }
         if (kr >> i & 1u) { if (key_role[i] & 0x10u) white_up(key_role[i] & 15u); else black_up(key_role[i] & 15u); }
     }
     for (i = 0; i < 7u; i++)
@@ -1933,6 +2084,21 @@ static void ui_input(void)
         int32_t g = guide_btn();
         if (g >= 0) ui.guide_seen |= 1u << g;   /* (shown: letting go does nothing else) */
     }
+    {   /* the keys the key scan may start now (live_down): those white_down / black_down send straight to hit(c, 100):
+         * REC's whites 1-10, the blacks 1-10 off LIVE and SONG (stopped, or with REC); never with a button held, a
+         * question, the opening, note repeat */
+        uint32_t m = 0, r, c;
+        if (!ui.splash && !ui.ask && !ui.btn && !ui.nr_on && ui.view != V_LIVE && ui.view != V_SONG)
+            for (i = 0; i < UI_NKEY; i++) {
+                r = key_role[i];
+                c = r & 15u;
+                if (c >= DRUM_NCH || !((r & 0x10u) ? rec : (!seq.run || rec))) continue;
+                live_ch[i] = (uint8_t)c;
+                m |= 1u << i;
+            }
+        RING_PUBLISH();
+        live_ok = m;
+    }
 }
 
 /* ---- the screen */
@@ -1948,8 +2114,11 @@ static char *cat_v(char *p, uint32_t mv, uint32_t two)   /* 1260: "1.26"; 3200, 
 }
 static uint32_t list_view(void) { return ui.view == V_SET || ui.view == V_SONG || lib_on(); }   /* SETTINGS, SONG, the
                                                  * library: no knobs */
-static int32_t guide_btn(void)                  /* a button held alone for 250 ms, no knob turned since: its guide over the
-                                                 * page; -1 none (SEL, PLAY, REC: none, they act as they are held / pressed) */
+#define GUIDE_MS 400u                           /* a button held alone this long: its guide, and letting go is no tap
+                                                 * (2026-11-25, the user: 250 came too soon) */
+static int32_t guide_btn(void)                  /* a button held alone for GUIDE_MS, no knob turned since: its guide over
+                                                 * the page; -1 none (SEL, PLAY, REC: none, they act as they are held /
+                                                 * pressed) */
 {
     uint32_t b;
     if (ui.ask || (ui.keys && !(ui.held >= 0 && ui.btn == 1u << BTN_GLO)) || fm1_ms < ui.big_until ||
@@ -1957,7 +2126,7 @@ static int32_t guide_btn(void)                  /* a button held alone for 250 m
     for (b = 0; b < PANEL_NBTN; b++)
         if (ui.btn == 1u << b) {
             if (b == BTN_SEL || b == BTN_PLAY || b == BTN_REC) return -1;
-            if (fm1_ms - ui.down_t[b] < 250u || (int32_t)(ui.turn_t - ui.down_t[b]) > 0) return -1;
+            if (fm1_ms - ui.down_t[b] < GUIDE_MS || (int32_t)(ui.turn_t - ui.down_t[b]) > 0) return -1;
             return (int32_t)b;
         }
     return -1;
@@ -2299,6 +2468,108 @@ static void bar_draw(int32_t x, int32_t y, int32_t w, int32_t h, int32_t lo, con
     else if (d > 0) cv_rect(x + m, y, d, h, bar_col(r));
     else cv_rect(x + m - 1, y, 2, h, bar_col(r));
 }
+/* The meters (the user, 2026-11-26): the master's level into the limiter and its cut (MASTER, MIX, COMP, the bubble of
+ * a MASTER knob), and each channel's level after its LEVEL and PAN (MIX, LIVE); until then MIX and LIVE showed a hit
+ * fading in 300 ms. COMP's LEVEL is the compressor's input, THRESH marked on it. The master's scale -24 to +3 dB, the
+ * channels' -72 to +3 (the user, 2026-11-26; first one scale, -36 to +12, then -24 to +3 for all, then -48 for the
+ * channels), with the limiter's ceiling; a peak shows at once and falls 60 dB/s (first 20), its highest of 2 s as a tick. The ISR's peaks are taken every
+ * 10 ms, whatever the page. */
+#define M_LO (-24.0f)
+#define M_HI 3.0f
+#define T_LO (-72.0f)                           /* the channels' (-48 until the user's next try) */
+#define M_CEIL (-0.18f)                         /* FX_CEIL, 0.98 */
+static float lin_db(float x) { return x > 1e-6f ? 6.0206f * fx_log2(x) : -120.0f; }
+static int32_t m_pxs(float db, int32_t len, float lo)   /* a level's place on a meter len long, lo to M_HI */
+{
+    float f = (db - lo) * (float)len / (M_HI - lo);
+    return f <= 0.0f ? 0 : f >= (float)len ? len : (int32_t)f;
+}
+static int32_t m_px(float db, int32_t len) { return m_pxs(db, len, M_LO); }   /* the master's */
+static int32_t t_px(float db, int32_t len) { return m_pxs(db, len, T_LO); }   /* a channel's */
+static void m_take(float *v, float *hold, uint32_t *t, float now, float fall)
+{
+    *v -= fall;
+    if (*v < -120.0f) *v = -120.0f;
+    if (now > *v) *v = now;
+    if (hold && (*v >= *hold || fm1_ms - *t >= 2000u || !*t)) { *hold = *v; *t = fm1_ms | 1u; }   /* (!t: not yet taken) */
+}
+static void meters_tick(void)
+{
+    float fall = (float)(fm1_ms - ui.gr_t) * 0.06f, p;   /* 60 dB/s, every meter (COMP's reduction 20 until 2026-11-26) */
+    uint32_t c;
+    if (!ui.gr_t) {                             /* (the first: all silent) */
+        ui.mpk = ui.mhold = ui.cin = ui.cinh = -120.0f;
+        for (c = 0; c < DRUM_NCH; c++) ui.cpk[c] = ui.chold[c] = -120.0f;
+        ui.gr_t = fm1_ms | 1u;
+        return;
+    }
+    if (fm1_ms - ui.gr_t < 10u) return;
+    p = -fx_gr; fx_gr = 0.0f;                   /* (taken, then reset: the ISR keeps the most until then) */
+    ui.gr -= fall;
+    if (ui.gr < 0.0f) ui.gr = 0.0f;
+    if (p > ui.gr) ui.gr = p;
+    p = -lin_db(fx_lg); fx_lg = 1.0f;
+    ui.lim -= fall;
+    if (ui.lim < 0.0f) ui.lim = 0.0f;
+    if (p > ui.lim) ui.lim = p;
+    p = lin_db(fx_pk); fx_pk = 0.0f;
+    m_take(&ui.mpk, &ui.mhold, &ui.mhold_t, p, fall);
+    p = lin_db(fx_cpk); fx_cpk = 0.0f;
+    m_take(&ui.cin, &ui.cinh, &ui.cin_t, p, fall);
+    for (c = 0; c < DRUM_NCH; c++) {
+        int32_t k = drum_pk[c];
+        drum_pk[c] = 0;
+        m_take(&ui.cpk[c], &ui.chold[c], &ui.chold_t[c], lin_db((float)k * (1.0f / 32768.0f)), fall);
+    }
+    ui.gr_t = fm1_ms;
+}
+static char *cat_db(char *s, float db)          /* "-3.2 dB", "+1.4 dB"; under -60: "-" */
+{
+    int32_t v = (int32_t)(db * 10.0f + (db < 0.0f ? -0.5f : 0.5f));
+    if (db < -60.0f) return cat(s, "-");
+    s = cat(s, v > 0 ? "+" : v < 0 ? "-" : "");
+    if (v < 0) v = -v;
+    return cat(catn(cat(catn(s, v / 10), "."), v % 10), " dB");
+}
+static void hmeter(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t bg)   /* the master's level, across: white to the
+                                                 * ceiling, red past it, the 2 s peak a tick, the ceiling a line */
+{
+    int32_t xc = m_px(M_CEIL, w), xp = m_px(ui.mpk, w);
+    cv_rect(x, y, w, h, bg);
+    if (xp > 0) cv_rect(x, y, xp < xc ? xp : xc, h, B_TXT);
+    if (xp > xc) cv_rect(x + xc, y, xp - xc, h, B_REC);
+    if (m_px(ui.mhold, w) > 0) cv_rect(x + m_px(ui.mhold, w) - 1, y, 2, h, ui.mhold > M_CEIL ? B_REC : B_TXT);
+    cv_rect(x + xc, y - 3, 1, h + 6, B_SEC);
+}
+static void cmeter(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t bg)   /* COMP's input, across: white, the 2 s
+                                                 * peak a tick, THRESH an amber line (at the left end when under the
+                                                 * scale); no ceiling: the limiter is after it */
+{
+    int32_t xp = m_px(ui.cin, w), xt = m_px((float)((int32_t)fx_get(kitx + X_FX, FX_M_THRESH) * 48 + 63) / 127.0f - 48.0f, w);
+    cv_rect(x, y, w, h, bg);
+    if (xp > 0) cv_rect(x, y, xp, h, B_TXT);
+    if (m_px(ui.cinh, w) > 0) cv_rect(x + m_px(ui.cinh, w) - 1, y, 2, h, B_TXT);
+    cv_rect(x + (xt > 1 ? xt - 1 : 0), y - 3, 2, h + 6, B_LOCK);
+}
+static void vmeter(int32_t x, int32_t top, int32_t w, int32_t h, float pk, float hold, uint16_t col, float lo)   /* upward,
+                                                 * lo to +3 dB: col to the ceiling, red past it, the 2 s peak a tick */
+{
+    int32_t yc = top + h - m_pxs(M_CEIL, h, lo), yp = top + h - m_pxs(pk, h, lo), hp = m_pxs(hold, h, lo);
+    cv_rect(x, top, w, h, B_TRACK);
+    if (yp < top + h) cv_rect(x, yp > yc ? yp : yc, w, top + h - (yp > yc ? yp : yc), col);
+    if (yp < yc) cv_rect(x, yp, w, yc - yp, B_REC);
+    if (hp > 0) cv_rect(x, top + h - hp - 1, w, 2, hold > M_CEIL ? B_REC : col);
+}
+static uint32_t meters_hash(uint32_t h, uint32_t master, uint32_t chans, int32_t len)   /* the meters as drawn, len long */
+{
+    uint32_t c;
+    if (master) {                               /* (and the numbers as printed: tenths, "-" under -60) */
+        h = hsh(hsh(h, (uint32_t)m_px(ui.mpk, len) << 16 | (uint32_t)m_px(ui.mhold, len)), (uint32_t)(ui.lim * 10.0f));
+        h = hsh(h, ui.mpk < -60.0f ? 0u : (uint32_t)(int32_t)(ui.mpk * 10.0f + 700.0f));
+    }
+    for (c = 0; chans && c < DRUM_NCH; c++) h = hsh(h, (uint32_t)t_px(ui.cpk[c], len) << 16 | (uint32_t)t_px(ui.chold[c], len));
+    return h;
+}
 static void draw_bubble(const pref_t *r)        /* over the page: the knob's name and its value, as big as it fits, its bar */
 {
     char s[16];
@@ -2322,6 +2593,17 @@ static void draw_bubble(const pref_t *r)        /* over the page: the knob's nam
         txr(220, 87, &FONT_LB, s, B_TXT, B_ACT);
         cv_rect(20, 110, 200, 12, B_TRACK);
         if (gw > 0) cv_rect(20, 110, gw > 200 ? 200 : gw, 12, B_LOCK);
+        return;
+    }
+    if (ui.view == V_FX && ui.bank[V_FX] % NFXB == B_MASTER) {   /* MASTER: the same, with the level into the limiter */
+        txc(120, 23, &FONT_BIG, s, B_TXT, B_ACT);
+        cv_rect(20, 78, 200, 6, B_TRACK);
+        w = (int32_t)(pref_bar(r) * 200u / 127u);
+        cv_rect(20, 78, w < 4 ? 4 : w, 6, bar_col(r));
+        tx(20, 87, &FONT_LB, "LEVEL", B_SEC, B_ACT);
+        cat_db(s, ui.mpk);
+        txr(220, 87, &FONT_LB, s, ui.mpk > M_CEIL ? B_REC : B_TXT, B_ACT);
+        hmeter(20, 110, 200, 12, B_TRACK);
         return;
     }
     if ((w = huge_w(s)) <= 224) {               /* 88 px, a glyph at a time from its half; its digits midway between the
@@ -2394,11 +2676,11 @@ static uint32_t top_hash(void)
     return h;
 }
 
-static uint32_t meter(uint32_t c)               /* 0..54: a channel's hit, fading */
-{
-    uint32_t dt = fm1_ms - hit_ms[c];
-    return (seq.mute >> c & 1u) ? 0u : dt < 300u ? 54u - dt * 54u / 300u : 0u;
-}
+/* solo (the user, 2026-11-27: "solo must be evident"; it was a bubble, then the other keys dark as if muted and no mark
+ * on screen): the channels it silences have their names dark grey (red stays for a mute, the user's own), the one in
+ * solo a white S on LIVE, the state band SOLO BD on every page, its black key blinking slow */
+static uint32_t solo_out(uint32_t c) { return seq.solo && !(seq.solo >> c & 1u); }
+static uint32_t solo_in(uint32_t c) { return seq.solo >> c & 1u; }
 static void draw_mid_steps(void)
 {
     uint32_t c, s, pat = cur_pat(), base = ui.spage * 16u;
@@ -2407,7 +2689,7 @@ static void draw_mid_steps(void)
         uint32_t sel = set.ch == c;
         uint16_t bg = sel ? B_ACT : B_BG;
         if (sel) box(0, y, 240, SR, B_ACT);
-        tx(4, y + 1 + (SCH - 11) / 2 - 2, &FONT_LB, kit.ch[c], sel ? chc(c) : (seq.mute >> c & 1u) ? B_REC : B_SEC, bg);   /* (its
+        tx(4, y + 1 + (SCH - 11) / 2 - 2, &FONT_LB, kit.ch[c], (seq.mute >> c & 1u) && !sel ? B_REC : solo_out(c) ? B_BEAT : sel ? chc(c) : B_SEC, bg);   /* (its
                                                  * capitals, 11 px from 2 under y, level with the cells) */
         for (s = 0; s < 16u; s++) {
             uint32_t st = base + s, tl = track_len(pat, c), v = st < tl ? seq_get(pat, c, st) : 0u;   /* (past its length: dark) */
@@ -2573,26 +2855,39 @@ static void draw_mid(uint32_t meters_only)      /* meters_only: send just the me
         }
         for (c = 0; c < DRUM_NCH; c++) {
             int32_t x = 5 + (int32_t)c * 23;          /* (10 columns of 23) */
-            uint32_t m = meter(c) * (124u - LIVE_MY - 22u) / 54u, muted = seq.mute >> c & 1u;
+            uint32_t muted = seq.mute >> c & 1u;
             uint16_t bg = c == set.ch ? B_ACT : B_BOX;
             box(x, LIVE_MY, 21, MID_C - LIVE_MY, bg);
-            if (m) cv_rect(x + 3, MID_C - 4 - (int32_t)m, 15, (int32_t)m, chc(c));
+            vmeter(x + 3, LIVE_MY + 22, 15, MID_C - 4 - LIVE_MY - 22, ui.cpk[c], ui.chold[c], chc(c), T_LO);   /* (until
+                                                 * 2026-11-26: the hit, fading in 300 ms) */
             if (muted) { cv_rect(x + 3, MID_C - 7, 15, 3, B_REC); txc(x + 10, 97, &FONT_LB, "M", B_REC, bg); }   /* (the name stays) */
-            txc(x + 10, LIVE_MY, &FONT_LB, kit.ch[c], muted ? B_REC : c == set.ch ? chc(c) : B_SEC, bg);
+            else if (solo_in(c)) {              /* (a white tag, its S dark: read over the meter too) */
+                cv_rect(x + 3, MID_C - 7, 15, 3, B_TXT);
+                box(x + 3, 97, 15, 15, B_TXT);
+                txc(x + 10, 97, &FONT_LB, "S", B_INK, B_TXT);
+            }
+            txc(x + 10, LIVE_MY, &FONT_LB, kit.ch[c], muted ? B_REC : solo_out(c) ? B_BEAT : c == set.ch || solo_in(c) ? chc(c) : B_SEC, bg);
         }
         break;
     case V_MIX:
         for (c = 0; c < DRUM_NCH; c++) {
-            int32_t x = 5 + (int32_t)c * 23, lv = kit.pat[c].p[P_LEVEL] * 76 / 127;   /* (10 columns of 23) */
-            uint32_t cur = c == set.ch, m = meter(c);   /* (the knobs: the channel chosen: framed in its colour, */
-            uint16_t bg = cur ? B_ACT : B_BOX;          /* its name dark on it) */
-            if (cur) box(x - 2, -2, 25, 106, chc(c));
-            box(x, 0, 21, 102, bg);
-            if (cur) box(x, 0, 21, 18, chc(c));
-            cv_rect(x + 3, 98 - lv, 6, lv, (seq.mute >> c & 1u) ? B_TRACK : chc(c));
-            if (m) cv_rect(x + 11, 98 - (int32_t)m * 76 / 54, 7, (int32_t)m * 76 / 54, B_TXT);
-            txc(x + 10, 0, &FONT_LB, kit.ch[c], cur ? B_INK : (seq.mute >> c & 1u) ? B_REC : B_SEC, cur ? chc(c) : bg);
+            int32_t x = 4 + (int32_t)c * 20, lv = kit.pat[c].p[P_LEVEL] * 76 / 127;   /* (10 columns of 20, then MST;
+                                                 * of 23 until 2026-11-26) */
+            uint32_t cur = c == set.ch;         /* (the knobs: the channel chosen: framed in its colour, */
+            uint16_t bg = cur ? B_ACT : B_BOX;  /* its name dark on it) */
+            if (cur) box(x - 2, -2, 22, 106, chc(c));
+            box(x, 0, 18, 102, bg);
+            if (cur) box(x, 0, 18, 18, chc(c));
+            cv_rect(x + 2, 98 - lv, 5, lv, (seq.mute >> c & 1u) ? B_TRACK : chc(c));   /* LEVEL */
+            vmeter(x + 10, 20, 6, 78, ui.cpk[c], ui.chold[c], B_TXT, T_LO);   /* what it plays */
+            txc(x + 9, 0, &FONT_LB, kit.ch[c], cur ? B_INK : (seq.mute >> c & 1u) ? B_REC : solo_out(c) ? B_BEAT : B_SEC, cur ? chc(c) : bg);
         }
+        box(206, 0, 30, 102, B_BOX);            /* MST: the level into the limiter up, its cut down from the top */
+        txc(221, 0, &FONT_LB, "MST", B_TXT, B_BOX);
+        vmeter(210, 20, 12, 78, ui.mpk, ui.mhold, B_TXT, M_LO);   /* (the master's scale) */
+        cv_rect(208, 98 - m_px(M_CEIL, 78), 16, 1, B_SEC);
+        cv_rect(225, 20, 7, 78, B_TRACK);
+        if (ui.lim >= 0.05f) { int32_t gh = (int32_t)(ui.lim * 78.0f / 24.0f); cv_rect(225, 20, 7, gh > 78 ? 78 : gh, B_LOCK); }
         tx(6, 113, &FONT_LB, "KIT", B_SEC, B_BG);
         for (k = 0; k < NKIT; k++)              /* (one a white key, in their order: 10 x 20, 12 apart) */
             box(40 + (int32_t)k * 12, 110, 10, 20, k == kit_cur ? B_TXT : kits_used >> k & 1u ? B_USED : B_EMPTY);
@@ -2625,30 +2920,58 @@ static void draw_mid(uint32_t meters_only)      /* meters_only: send just the me
             if (!l->used) { tx(24, y + 1, &FONT_LB, k == ui.lfo_sel ? "EMPTY: HOLD LFO, TURN A KNOB" : "-", B_SEC, bg); continue; }
             s[0] = 0; lfo_name(s, pat, k);
             tx(24, y + 1, &FONT_LB, s, B_TXT, bg);
-            catn(cat(cat(cat(cat(cat(s, (l->sync ? LFO_SYNC_N : LFO_HZ_N)[l->rate % LFO_NRATE]), " "), LFO_SHAPE_N[l->shape & 3u]), " "),
+            catn(cat(cat(cat(cat(cat(s, (l->sync ? LFO_SYNC_N : LFO_HZ_N)[l->rate % LFO_NRATE]),   /* "1/16 TRIG S&H +20" */
+                                     l->sync == LFO_TRIG ? " TRIG " : " "), LFO_SHAPE_N[l->shape & 3u]), " "),
                      l->depth > 0 ? "+" : ""), l->depth);
             txr(234, y + 1, &FONT_LB, s, B_SEC, bg);
         }
         break;
     case V_FX:
-        if (ui.bank[V_FX] % NFXB == B_COMP) {     /* the reduction now, then MIX (ALGORITHM) */
+        if (ui.bank[V_FX] % NFXB == B_COMP) {     /* the level into the limiter, the reduction now, then MIX (ALGORITHM);
+                                                 * four rows: the bars 8 and 12 high (16 until 2026-11-26) */
             int32_t gw = (int32_t)(ui.gr * 224.0f / 24.0f), mix = kitx[X_FX + FX_M_MIX];
-            tx(8, 4, &FONT_LB, "GAIN REDUCTION", B_SEC, B_BG);
+            tx(8, 4, &FONT_LB, "LEVEL (COMP IN)", B_SEC, B_BG);
+            cat_db(s, ui.cin);
+            txr(232, 0, &FONT_V20, s, B_TXT, B_BG);
+            cmeter(8, 26, 224, 8, B_BOX);
+            tx(8, 40, &FONT_LB, "GAIN REDUCTION", B_SEC, B_BG);
             {
                 int32_t g10 = (int32_t)(ui.gr * 10.0f + 0.5f);
                 cat(catn(cat(catn(cat(s, g10 ? "-" : ""), g10 / 10), "."), g10 % 10), " dB");
             }
-            txr(232, 0, &FONT_V20, s, B_TXT, B_BG);
-            box(8, 30, 224, 16, B_BOX);
-            if (gw > 0) box(8, 30, gw > 224 ? 224 : gw, 16, B_LOCK);
-            for (k = 1; k < 4u; k++) cv_rect(8 + (int32_t)k * 56, 47, 1, 4, B_SEC);   /* 6, 12, 18 dB */
-            tx(8, 54, &FONT_LB, "DRY/WET (ALGORITHM)", B_SEC, B_BG);
+            txr(232, 36, &FONT_V20, s, B_TXT, B_BG);
+            cv_rect(8, 62, 224, 12, B_BOX);
+            if (gw > 0) cv_rect(8, 62, gw > 224 ? 224 : gw, 12, B_LOCK);
+            for (k = 1; k < 4u; k++) cv_rect(8 + (int32_t)k * 56, 75, 1, 4, B_SEC);   /* 6, 12, 18 dB */
+            tx(8, 84, &FONT_LB, "DRY/WET (ALGORITHM)", B_SEC, B_BG);
             cat(catn(s, mix * 100 / 127), "%");
-            txr(232, 50, &FONT_V20, s, B_TXT, B_BG);
-            box(8, 78, 224, 16, B_BOX);
-            if (mix) box(8, 78, mix * 224 / 127, 16, B_TXT);
-            tx(8, 104, &FONT_LB, "SC HPF (PRESETS)", B_SEC, B_BG);
-            txr(232, 100, &FONT_V20, FX_SCHP_N[kitx[X_FX + FX_M_SCHP] & 3u], kitx[X_FX + FX_M_SCHP] ? B_TXT : B_SEC, B_BG);
+            txr(232, 80, &FONT_V20, s, B_TXT, B_BG);
+            cv_rect(8, 106, 224, 8, B_BOX);
+            if (mix) cv_rect(8, 106, mix * 224 / 127, 8, B_TXT);
+            tx(8, 118, &FONT_LB, "SC HPF (PRESETS)", B_SEC, B_BG);
+            txr(232, 114, &FONT_V20, FX_SCHP_N[kitx[X_FX + FX_M_SCHP] & 3u], kitx[X_FX + FX_M_SCHP] ? B_TXT : B_SEC, B_BG);
+            break;
+        }
+        if (ui.bank[V_FX] % NFXB == B_MASTER) {   /* the level into the limiter, its scale; the limiter's cut (24 dB, as
+                                                 * COMP's); in place of the bank's name and the six banks, as COMP */
+            static const int8_t TK[4] = {-18, -12, -6, 0};
+            int32_t gw = (int32_t)(ui.lim * 224.0f / 24.0f);
+            tx(8, 4, &FONT_LB, "LEVEL (PRE LIMITER)", B_SEC, B_BG);
+            cat_db(s, ui.mpk);
+            txr(232, 0, &FONT_V20, s, ui.mpk > M_CEIL ? B_REC : B_TXT, B_BG);
+            hmeter(8, 30, 224, 16, B_BOX);
+            for (k = 0; k < 4u; k++) {
+                int32_t x = 8 + m_px((float)TK[k], 224);
+                if (TK[k]) cv_rect(x, 47, 1, 4, B_SEC);   /* (0: the ceiling's line) */
+                catn(s, TK[k]);
+                txc(x, 51, &FONT_LB, s, B_SEC, B_BG);
+            }
+            tx(8, 80, &FONT_LB, "LIMITER", B_SEC, B_BG);
+            if (ui.lim >= 0.05f) cat_db(s, -ui.lim); else cat(s, "0.0 dB");
+            txr(232, 76, &FONT_V20, s, ui.lim >= 0.05f ? B_LOCK : B_SEC, B_BG);
+            cv_rect(8, 104, 224, 16, B_BOX);
+            if (gw > 0) cv_rect(8, 104, gw > 224 ? 224 : gw, 16, B_LOCK);
+            for (k = 1; k < 4u; k++) cv_rect(8 + (int32_t)k * 56, 121, 1, 4, B_SEC);   /* 6, 12, 18 dB */
             break;
         }
         if (ui.bank[V_FX] % NFXB <= B_REV2) {   /* the reverb's pages: its type, large (ALGORITHM) */
@@ -2671,14 +2994,15 @@ static void draw_mid(uint32_t meters_only)      /* meters_only: send just the me
     }
     if (meters_only && !ui.help && !ui.ask && ui.view == V_LIVE) cv_blit_from(0, MID_Y, LIVE_MY);
     else if (meters_only && !ui.help && !ui.ask && ui.view == V_MIX) lcd_blit(0, MID_Y, 240, 98, cv_px);
-    else if (meters_only && !ui.help && !ui.ask && ui.view == V_FX) lcd_blit(0, MID_Y, 240, 52, cv_px);   /* (COMP's meter) */
+    else if (meters_only && !ui.help && !ui.ask && ui.view == V_FX)   /* (COMP's meters, MASTER's) */
+        lcd_blit(0, MID_Y, 240, ui.bank[V_FX] % NFXB == B_MASTER ? 126 : 80, cv_px);
     else cv_blit(0, MID_Y);
 }
 static uint32_t mid_hash(uint32_t meters)      /* meters: the hits' meters too (LIVE, MIX), apart: ui_draw paces them */
 {
     uint32_t h = hsh(ui.view * 64u + ui.help * 4u + ui.ask, ui.bank[ui.view]), c, k, pat = cur_pat();
     h = hsh(hsh(h, (uint32_t)guide_btn() + 1u), (uint32_t)ui.copied[8] * 256u + (uint32_t)ui.copied[11] + (uint32_t)(ui.held + 1) * 65536u);
-    h = hsh(h, set.ch); h = hsh(h, pat); h = hsh(h, seq.mute); h = hsh(h, kit_cur); h = hsh(h, kit_differs(kit_cur)); h = hsh(h, seq_song.p[seq.next % SEQ_NPAT].kit);
+    h = hsh(h, set.ch); h = hsh(h, pat); h = hsh(h, seq.mute * 65536u + seq.solo); h = hsh(h, kit_cur); h = hsh(h, kit_differs(kit_cur)); h = hsh(h, seq_song.p[seq.next % SEQ_NPAT].kit);
     if (big_bubble()) h = hsh(hsh(h, 77u), (uint32_t)ui.big_l1[0] * 256u + (uint32_t)ui.big_l2[1] + ui.big_until);
     else {
         const pref_t *bk = bubble_knob();       /* (once: see above) */
@@ -2687,7 +3011,11 @@ static uint32_t mid_hash(uint32_t meters)      /* meters: the hits' meters too (
     switch (ui.view) {
     case V_FX:
         h = hsh(hsh(hsh(h, kitx[X_FX + FX_M_MIX]), kitx[X_FX + FX_M_SCHP]), kitx[X_FX + FX_RV_TYPE]);
-        if (meters) h = hsh(h, (uint32_t)(ui.gr * 2.0f));
+        if (ui.bank[V_FX] % NFXB == B_COMP) h = hsh(h, kitx[X_FX + FX_M_THRESH]);
+        if (meters && ui.bank[V_FX] % NFXB == B_COMP)   /* (its input, as drawn and as printed; the reduction) */
+            h = hsh(hsh(hsh(h, (uint32_t)(ui.gr * 10.0f)), (uint32_t)m_px(ui.cin, 224) << 16 | (uint32_t)m_px(ui.cinh, 224)),
+                    ui.cin < -60.0f ? 0u : (uint32_t)(int32_t)(ui.cin * 10.0f + 700.0f));
+        if (meters && ui.bank[V_FX] % NFXB == B_MASTER) h = meters_hash(h, 1, 0, 224);
         break;
     case V_LIVE:
         h = hsh(h, seq.next * 64u + (seq.run ? seq.step + 1u : 0u));   /* (where the pattern is: its bar) */
@@ -2699,7 +3027,7 @@ static uint32_t mid_hash(uint32_t meters)      /* meters: the hits' meters too (
         }
         h = hsh(h, chain_making() ? ui.chain_n : 0u);
         for (k = 0; chain_making() && k < ui.chain_n; k++) h = hsh(h, ui.chain[k]);
-        if (meters) for (c = 0; c < DRUM_NCH; c++) h = hsh(h, meter(c) / 6u);
+        if (meters) h = meters_hash(h, 0, 1, MID_C - 4 - LIVE_MY - 22);
         break;
     case V_SET: h = hsh(h, ui.row * 16u + set.ext * 4u + set.rec_free * 2u); h = hsh(h, ui.cpu * 4u + cpu_cores());
 #if PERF_TEST
@@ -2720,7 +3048,8 @@ static uint32_t mid_hash(uint32_t meters)      /* meters: the hits' meters too (
         h = hsh(h, (uint32_t)kit.ch[set.ch % DRUM_NCH][0] << 8 | kit.ch[set.ch % DRUM_NCH][1]);
         break;
     case V_MIX:
-        for (c = 0; c < DRUM_NCH; c++) h = hsh(h, kit.pat[c].p[P_LEVEL] * 64u + (meters ? meter(c) / 6u : 0u));
+        for (c = 0; c < DRUM_NCH; c++) h = hsh(h, kit.pat[c].p[P_LEVEL]);
+        if (meters) h = meters_hash(h, 1, 1, 78);
         h = hsh(h, kits_used);
         break;
     case V_STEPS:
@@ -2748,7 +3077,8 @@ static void draw_bot(void)                      /* the state band */
 {
     uint32_t pat = cur_pat(), o = orig_len(pat, len_ch());
     uint16_t band = rec || sr.on ? B_REC : chc(set.ch);
-    char l[40], r[32], *p;
+    char l[40], r[48], rp[16], *p;
+    const char *pg = 0;
     int32_t x;
     l[0] = r[0] = 0;
     if (fm1_ms < msg_until) { band = B_TXT; cat(l, msg); }
@@ -2768,28 +3098,37 @@ static void draw_bot(void)                      /* the state band */
     box(0, 0, 240, BOT_H, band);
     x = tx(6, BOT_TY, &FONT_ST, l, B_INK, band);
     if (fm1_ms >= msg_until && ui.held < 0 && !ui.fill && !sr.on) {
-        const char *pg = ui.view == V_SOUND || ui.view == V_FX || ui.view == V_MIX ? bank_now()->name : VIEWS[ui.view].name;
-        char rp[16];
+        pg = ui.view == V_SOUND || ui.view == V_FX || ui.view == V_MIX ? bank_now()->name : VIEWS[ui.view].name;
         if (ui.nr_on) { cat(cat(rp, "RPT "), NR_NAME[ui.nr_rate]); pg = rp; }
         if (ui.view == V_LIVE && ui.br_mode) pg = "REPEAT";
-        x = tx(x + 10, BOT_TY, &FONT_ST, pg, B_INK, band);
     }
-    if (fm1_ms >= msg_until) {
-        uint32_t drop;
+    if (fm1_ms < msg_until) { if (pg) x = tx(x + 10, BOT_TY, &FONT_ST, pg, B_INK, band); }
+    else {
+        uint32_t drop, c, ns = 0;
+        int32_t xl, xp = pg ? x + 10 + text_w(&FONT_ST, pg) : x;
         const felucca_font_t *f = &FONT_ST;
-        for (drop = 0; drop < 3u; drop++) {     /* (no room even at 18 px: LEN unchanged goes, then EXT, then LEN changed) */
+        char so[16], *q = so;
+        so[0] = 0;
+        for (c = 0; c < DRUM_NCH; c++) if (solo_in(c) && !ns++) q = cat(cat(q, "SOLO "), kit.ch[c]);   /* (SOLO BD, SOLO BD+2) */
+        if (ns > 1u) catn(cat(q, "+"), (int32_t)ns - 1);
+        for (drop = 0; drop < 5u; drop++) {     /* (no room even at 18 px: LEN unchanged goes, then EXT, then LEN changed,
+                                                 * then the steps shown, 17-32: the segments over the grid show them too,
+                                                 * then the page's name on the left: the screen and its button show it) */
+            xl = drop < 4u ? xp : x;
             p = r; *p = 0;
             if (ui.view == V_STEPS && o && o != len_now(pat)) { if (drop < 2u) p = cat(catn(cat(catn(cat(p, "LEN "), (int32_t)len_now(pat)), " / "), (int32_t)o), "  "); }
             else if (ui.view == V_STEPS && one_ch() && !ui.spage) { if (drop < 1u) p = cat(catn(cat(p, "LEN "), (int32_t)len_now(pat)), "  "); }
-            else if ((ui.view == V_STEPS || ui.view == V_SOUND) && ui.spage) p = cat(catn(cat(catn(p, ui.spage * 16 + 1), "-"), ui.spage * 16 + 16), "  ");
+            else if ((ui.view == V_STEPS || ui.view == V_SOUND) && ui.spage) { if (drop < 3u) p = cat(catn(cat(catn(p, ui.spage * 16 + 1), "-"), ui.spage * 16 + 16), "  "); }
+            if (ns) p = cat(cat(p, so), "  ");    /* (solo: before the pattern, always) */
             if (ui.view != V_LIVE) {
                 p = catn(cat(p, "P"), (int32_t)seq.pat + 1);
                 if (seq.run && seq.next != seq.pat) p = catn(cat(p, ">"), (int32_t)seq.next + 1);
             } else p = cat(p, seq.run ? "PLAY" : "STOP");
             if (set.ext && drop < 1u + (o && o != len_now(pat) ? 0u : 1u)) cat(p, p == r ? "EXT" : " EXT");
-            f = x + 24 + text_w(&FONT_ST, r) <= 234 ? &FONT_ST : &FONT_SB;
-            if (x + 24 + text_w(&FONT_SB, r) <= 234) break;
+            f = xl + 24 + text_w(&FONT_ST, r) <= 234 ? &FONT_ST : &FONT_SB;
+            if (xl + 24 + text_w(&FONT_SB, r) <= 234) break;
         }
+        if (pg && drop < 4u) x = tx(x + 10, BOT_TY, &FONT_ST, pg, B_INK, band);
         {
             int32_t w = text_w(f, r);
             bot_drop = (uint8_t)drop; bot_ok = x + 10 + (seq.run && ui.view != V_LIVE ? 14 : 0) + w <= 234;
@@ -2808,6 +3147,7 @@ static uint32_t bot_hash(void)
                               mot_get(pat, set.ch, P_RATCH, (uint32_t)ui.held));
     h = hsh(h, ui.view * 16u + ui.bank[ui.view]); h = hsh(h, seq.pat * 64u + seq.next); h = hsh(h, seq.run * 2u + set.ext);
     h = hsh(h, sr.on * 16u + sr.song);         /* (song REC: the band red, its song) */
+    h = hsh(h, seq.solo);
     h = hsh(h, len_now(pat) * 128u + orig_len(pat, len_ch())); h = hsh(h, ui.spage);
     return h;
 }
@@ -2896,14 +3236,7 @@ static void ui_draw(void)
         return;
     }
     if ((h = top_hash()) != ui.h_top) { ui.h_top = h; draw_top(); }
-    if (ui.view == V_FX && ui.bank[V_FX] % NFXB == B_COMP) {   /* the meter: the ISR's peak, held, falling 20 dB/s */
-        float p = -fx_gr;
-        fx_gr = 0.0f;
-        ui.gr -= (float)(fm1_ms - ui.gr_t) * 0.02f;
-        if (ui.gr < 0.0f) ui.gr = 0.0f;
-        if (p > ui.gr) ui.gr = p;
-    }
-    ui.gr_t = fm1_ms;
+    meters_tick();                              /* (every page: none shows an old peak when it opens) */
     h = mid_hash(0);                            /* a change: at once; the meters alone: 25 frames a second at most */
     if (h != ui.h_mid || (mid_hash(1) != ui.h_midm && fm1_ms - ui.mid_t >= 40u)) {
         draw_mid(h == ui.h_mid);
@@ -2959,8 +3292,8 @@ static void ui_leds(void)
     if (ui.view == V_STEPS) want(BTN_OCT_DOWN, ui.spage > 0u);
     if (home && !ui.ask) {                      /* HOME held: lit; OCT- / OCT+ dim if there is something to undo / redo */
         want(BTN_HOME, 1);
-        want(BTN_OCT_DOWN, 0); want_glow(BTN_OCT_DOWN, undo.back >= 0);
-        want(BTN_OCT_UP, 0); want_glow(BTN_OCT_UP, undo.fwd >= 0);
+        want(BTN_OCT_DOWN, 0); want_glow(BTN_OCT_DOWN, undo.back >= 0 || pick_stamp(-1));   /* (either memory) */
+        want(BTN_OCT_UP, 0); want_glow(BTN_OCT_UP, undo.fwd >= 0 || pick_stamp(1));
     }
     uint32_t nx = song_on >= 0 ? seq_after(seq.pat).pat : seq.next, chain = 0;   /* the next pattern (a song: its
                                                  * list's), the patterns in the play list (bit p): once, for the 16 keys */
@@ -3003,7 +3336,8 @@ static void ui_leds(void)
             uint32_t silent = (seq.mute >> k & 1u) || (seq.solo && !(seq.solo >> k & 1u));
             full = !silent && fm1_ms - hit_ms[k] < 80u;   /* on every page as on HOME: bright as it plays, dim */
             dim = !silent;                                /* when silent, dark when muted; the one chosen blinks, stopped; */
-            if (k == set.ch && !silent) {                 /* playing, on the pages its key chooses (not LIVE): lit, off as it plays */
+            if (solo_in(k) && !(seq.mute >> k & 1u)) full |= (int)(fm1_ms >> 9 & 1u);   /* in solo: blinking slow */
+            else if (k == set.ch && !silent) {            /* playing, on the pages its key chooses (not LIVE): lit, off as it plays */
                 if (!seq.run) full |= (int)blink;
                 else if (ui.view != V_LIVE) full = !full;
             }

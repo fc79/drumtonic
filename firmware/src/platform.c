@@ -16,6 +16,7 @@
  *
  * The app (dinghy.c) includes this file first and supplies:
  *   static void app_audio(int32_t *out, uint32_t n)   audio ISR: n stereo frames, L R L R, Q15 (+-32767), out is zero
+ *                                                     (APP_AUDIO_Q23 1: Q23, +-8388607)
  *   static void app_main(void)                        never returns; calls platform_poll() often (every few ms)
  * and may define, before the #include:
  *   LCD_IDLE()        called while the screen's DMA sends a strip (the keys, MIDI: nothing waits for a redraw)
@@ -26,6 +27,15 @@
 #ifndef BOARD_SMK37
 #define BOARD_SMK37 0                           /* 1: the M-Vave SMK-37 (tools/build.py --board smk37; hal/fm1_cc.h) */
 #endif
+#ifndef APP_AUDIO_Q23
+#define APP_AUDIO_Q23 0                         /* 1: app_audio gives 24 bits (Drumtonic on the FM-1) */
+#endif
+#include <stdint.h>
+static inline int32_t audio_q15(int32_t v)     /* a Q23 sample in Q15, rounded (USB, the host's WAV) */
+{
+    v = (v + 128) >> 8;
+    return v > 32767 ? 32767 : v < -32767 ? -32767 : v;
+}
 #if BOARD_SMK37
 /* the M-Vave SMK-37 (docs/dinghy/SMK37.md): the FM-1's buttons on the SMK buttons that mean the same (the fm1-to-smk37 kit's
  * printed-name map: PATCH = HOME, PARA = EDIT, CHORD = ENV, NOTE REPEAT = LFO, SCALE = SEL, GLOBE = GLO, BT = SAVE),
@@ -51,6 +61,18 @@ enum { ENC_SELECT = 0, ENC_ALGORITHM = 1, ENC_KNOB1 = 2, ENC_KNOB2 = 3, ENC_KNOB
  * crash screen (fm1_c1_fail): two cores or none (the user's choice) */
 #define FM1_VEC_C1 0xC100u                      /* a crash record's vec: the second core, why (+ C1_*: ui_fm1.c crash_cause) */
 enum { C1_BAD_JOB = 1, C1_LATE, C1_NO_START, C1_NO_CLOCK };
+/* the time each note key went down (TIMER4: the timer's key scan on the device, the script or the page on a computer):
+ * REC writes a hit by hand where it was heard (seq_fm1.c seq_rec; 2026-11-25) */
+static volatile uint32_t key_down_t[32] __attribute__((unused));
+#ifdef APP_KEY_DOWN
+static void APP_KEY_DOWN(uint32_t keys);        /* the app: the note keys just pressed (the timer: nested in a render too) */
+#define KEY_DOWN_HOOK(k) APP_KEY_DOWN(k)
+#else
+#define KEY_DOWN_HOOK(k) ((void)0)
+#endif
+#define KEY_STAMP(down, now) do { static uint32_t was_; uint32_t n_ = (down) & ~was_, m_ = n_, b_; was_ = (down); \
+    for (b_ = 0; n_; b_++, n_ >>= 1) if (n_ & 1u) key_down_t[b_] = (now); \
+    if (m_) KEY_DOWN_HOOK(m_); } while (0)
 #ifdef DINGHY_HOST
 #include "../../tests/host.c"                  /* on a computer: a fake FM-1 (tests/host.c) */
 #else
@@ -413,6 +435,9 @@ void fm1_timer5_irq(void)
     uint32_t t0 = fm1_ticks(), usb_due = sub % 5u == 0u;
     fm1_timer5_ack();
     fm1_input_tick();
+#if !BOARD_SMK37
+    KEY_STAMP(fm1_in.notes | fm1_in.notes_pressed, t0);   /* (a press seen now; held, or taken, until let go) */
+#endif
     acc += t0 - last;
     last = t0;
     while (acc >= 1000u * FM1_TICKS_PER_US) {
@@ -453,7 +478,11 @@ void fm1_timer5_irq(void)
 }
 extern void isr_timer5(void);
 
-/* ---- the sound: ALNK0 I2S, two halves; the app renders, the MASTER knob scales, Q15 -> 24 bit (-6 dBFS ceiling) */
+/* ---- the sound: ALNK0 I2S, two halves, 24 bits to the codec; USB takes 16 of them.
+ *   APP_AUDIO_Q23 (Drumtonic on the FM-1, 2026-11-25, the user: too quiet on the jack, then 24 bits, then USB at
+ *     full level): the app's limiter gives Q23 (fx.c). USB takes it rounded to 16 bits, the MASTER knob left out
+ *     (the computer always gets the whole level); the codec takes it times the MASTER knob, 24 bits at full scale
+ *   else: the app gives Q15, the MASTER knob scales it, << 7 to the codec (-6 dBFS ceiling, Dinghy's; the SMK-37) */
 static int32_t abuf[2u * HALF_WORDS] __attribute__((aligned(4)));
 static volatile int32_t master_q12 = 2048;
 static void app_audio(int32_t *out, uint32_t n);
@@ -472,6 +501,31 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             o[i] = 0;
         UAC_ONLY(uac_render_start());
         app_audio(o, HALF_FRAMES);
+#if APP_AUDIO_Q23
+        for (b = 0; b < HALF_FRAMES; b += 32u) {   /* the computer records it in 16 bits, the MASTER knob all the way up,
+                                                 * dithered (2026-11-28, the user: TPDF of +-1 LSB of the 16 bits before
+                                                 * the rounding, so a quiet tail is noise, not a staircase; a block of
+                                                 * digital silence stays true zeros) */
+            static int32_t t[64];               /* (static: not on the ISR's stack) */
+            static uint32_t rnd = 0x2545F491u;  /* (an LCG: its two top bytes, two uniform 0..255) */
+            int32_t any = 0;
+            for (i = 0; i < 64u; i++) any |= o[2u * b + i];
+            for (i = 0; i < 64u; i++) {
+                int32_t v = o[2u * b + i];
+                if (any) {
+                    rnd = rnd * 1664525u + 1013904223u;
+                    v += (int32_t)(rnd >> 24) - (int32_t)(rnd >> 16 & 0xFFu);   /* (-255..255, triangular) */
+                }
+                t[i] = audio_q15(v);
+            }
+            UAC_ONLY(uac_tap(t, 32u));
+        }
+        {
+            int32_t m = master_q12;
+            for (i = 0; i < HALF_WORDS; i++)    /* the jack: the MASTER knob, still 24 bits */
+                o[i] = (int32_t)(((int64_t)o[i] * m) >> 12);
+        }
+#else
         for (i = 0; i < HALF_WORDS; i++) {
             int32_t v = (o[i] * master_q12) >> 12;
             o[i] = v > 32767 ? 32767 : v < -32767 ? -32767 : v;
@@ -480,6 +534,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
             UAC_ONLY(uac_tap(o + 2u * b, 32u));   /* the computer records what the speaker plays */
         for (i = 0; i < HALF_WORDS; i++)
             o[i] <<= 7;
+#endif
         fm1_audio_ack_half();
     }
     in_audio = 0;

@@ -205,6 +205,26 @@ static void declick(void)                       /* DECLICK (2026-11-25): two hit
     }
     printf("  declick: two hits at once %s one, a short hit's end %s\n", diff ? "NOT as" : "as", cut ? "CUT" : "after its jump");
     if (diff || cut || drum_v[0].on) { printf("    FAIL: declick\n"); fails++; }
+    {   /* a hit over a sound starts as from silence: its first frame's step the same, PHASE's click included (the
+         * user, 2026-11-26: until then the step was taken off over a sound, so a hit after a mute clicked alone) */
+        int32_t f0, g0, last;
+        p = DRUM_KITS[0].pat[0];
+        p.p[P_MIX] = 0; p.p[P_PHASE] = 127;
+        drum_set_patch(0, &p);
+        silence();
+        drum_hit_isr(0, 100, 0);
+        memset(buf, 0, sizeof buf);
+        drum_render(buf, DRUM_BLK);
+        f0 = buf[0];
+        for (b = 0; b < 20u; b++) { memset(buf, 0, sizeof buf); drum_render(buf, DRUM_BLK); }
+        last = drum_v[0].lastl;
+        drum_hit_isr(0, 100, 0);
+        memset(buf, 0, sizeof buf);
+        drum_render(buf, DRUM_BLK);
+        g0 = buf[0] - last;
+        printf("  declick: PHASE's first step from silence %d, over a sound %d\n", (int)f0, (int)g0);
+        if (f0 < 1000 || (g0 - f0 > f0 / 50 + 2) || (f0 - g0 > f0 / 50 + 2)) { printf("    FAIL: a hit over a sound lost its attack\n"); fails++; }
+    }
     load_kit(&DRUM_KITS[0]);
 }
 

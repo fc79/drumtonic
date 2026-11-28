@@ -92,11 +92,18 @@ typedef struct {
 
 static drum_cfg_t drum_cfg[DRUM_NCH];
 static drum_voice_t drum_v[DRUM_NCH];
+#ifdef DRUM_METER
+static volatile int32_t drum_pk[DRUM_NCH];      /* ISR -> main: each channel's highest |sample| since the screen took it,
+                                                 * after its level, pan and DECLICK (32768 full scale); one store a block,
+                                                 * each channel's on the core that rendered it */
+#endif
 static volatile struct { uint32_t seq; uint8_t vel; int8_t semi; } drum_req[DRUM_NCH];
-static int32_t drum_lim = 32768;                /* the limiter's gain, Q15 */
+#ifndef DRUM_SENDS
+static int32_t drum_lim = 32768;                /* the limiter's gain, Q15 (the SMK-37: its last defence) */
+#endif
 #ifdef DRUM_SENDS
-/* DRUM_SENDS (the FM-1): each channel also feeds two mono buses, the reverb's and the delay's (fx.c), before the limiter;
- * and counts its hits (the master's PUMP keys on them) */
+/* DRUM_SENDS (the FM-1): each channel also feeds two mono buses, the reverb's and the delay's (fx.c), apart from the
+ * channels' sum, and counts its hits (the master's PUMP keys on them) */
 static int32_t drum_bus[2][256];                /* reverb, delay: a render's frames (DRUM_BUS_N) */
 static int32_t drum_sblk[2][DRUM_BLK];
 static volatile uint32_t drum_hits[DRUM_NCH];
@@ -219,6 +226,9 @@ static void drum_hit_isr(uint32_t ch, uint32_t vel, int32_t semi)   /* a hit now
     drum_voice_t *v = &drum_v[ch % DRUM_NCH];
     uint32_t i;
     ch %= DRUM_NCH;
+#ifdef DRUM_HIT_HOOK
+    DRUM_HIT_HOOK(ch);                          /* (before the voice starts: it may compile the channel again) */
+#endif
     if (vel > 127u) vel = 127u;
     if (c->choke)                               /* the others of its group fall silent in ~10 ms */
         for (i = 0; i < DRUM_NCH; i++)
@@ -336,8 +346,10 @@ DRUM_HOT uint32_t xorshift(uint32_t *s)
 
 /* A hit over a channel still sounding (ratchets, close steps, quick hits by hand) starts its sound from the top: the
  * output jumped from where the sound was to the new start, a click (the bass drums: up to 40 times their own biggest
- * step, 2026-11-23). The jump is taken off the first frame and fades out, 1 - 1/32 a frame: 0.7 ms, 2 % left after
- * 3 ms; the new hit's own attack is kept, and a hit on a silent channel is unchanged. */
+ * step, 2026-11-23). The old sound's last frame is held under the new one and fades out, 1 - 1/32 a frame: 0.7 ms,
+ * 2 % left after 3 ms. The new hit starts as it would from silence, its own first frame included (PHASE's click: the
+ * user, 2026-11-26; until then the whole jump was taken off, the new start's too, so a hit over a tail lost PHASE's
+ * click and a hit after a silence, after a mute, had it). */
 #define DECLICK_SH 5
 
 /* one block of one channel, added to out (DRUM_BLK frames) and, with DRUM_SENDS, to the sends sb. It touches only
@@ -421,10 +433,10 @@ static void voice_block(uint32_t ch, int32_t *out, int32_t (*sb)[DRUM_BLK])
         }
         s = (int32_t)(((int64_t)s * v->gl) >> 15);
         sr = (int32_t)(((int64_t)sr * v->gr) >> 15);
-        if (join) {                             /* (a hit over a sound: the jump, DECLICK) */
+        if (join) {                             /* (a hit over a sound: the old one's last frame, DECLICK) */
             join = 0;
-            ofl = v->lastl - s;
-            ofr = v->lastr - sr;
+            ofl = v->lastl;
+            ofr = v->lastr;
         }
         if (ofl | ofr) {
             s += ofl;
@@ -448,6 +460,14 @@ static void voice_block(uint32_t ch, int32_t *out, int32_t (*sb)[DRUM_BLK])
     }
     v->lastl = ll;
     v->lastr = lr;
+#ifdef DRUM_METER
+    {   /* the meter: the block's last frame, one in 16, out of the loop (in it, even one frame in 4 cost the FM-1 about
+         * 4 points of SETTINGS > CPU, 2026-11-26); a hat's or a cymbal's peak reads a few dB low. |x|: x ^ x >> 31 */
+        int32_t a = ll ^ (ll >> 31), b = lr ^ (lr >> 31);
+        if (b > a) a = b;
+        if (a > drum_pk[ch]) drum_pk[ch] = a;
+    }
+#endif
     v->offl = ofl;
     v->offr = ofr;
 }
@@ -483,7 +503,9 @@ static void drum_render(int32_t *out, uint32_t n)
         }
     PF_LAP(PF_HITS);
     for (b = 0; b + DRUM_BLK <= n; b += DRUM_BLK) {
+#ifndef DRUM_SENDS
         int32_t peak = 0, g0, g1;
+#endif
 #ifdef DRUM_BLOCK_HOOK
         DRUM_BLOCK_HOOK();                      /* (the sequencer: its hits start at this block, 0.36 ms steps) */
 #endif
@@ -529,6 +551,15 @@ static void drum_render(int32_t *out, uint32_t n)
         }
 #endif
         PF_LAP(PF_V0);
+#ifdef DRUM_SENDS
+        for (i = 0; i < DRUM_BLK; i++) {        /* no block limiter (the user, 2026-11-28, after a listening test): the sum
+                                                 * goes on whole, int32, to fx_render (float there); the master's look-ahead
+                                                 * limiter is the only one (until then a whole-block gain with ~90 ms of
+                                                 * release capped the level into DRIVE and COMP and pumped) */
+            out[2u * (b + i)] += mix[2u * i];
+            out[2u * (b + i) + 1u] += mix[2u * i + 1u];
+        }
+#else
         for (i = 0; i < 2u * DRUM_BLK; i++) {   /* the limiter: no lookahead, instant attack, ~90 ms release */
             int32_t a = mix[i] < 0 ? -mix[i] : mix[i];
             if (a > peak) peak = a;
@@ -546,6 +577,7 @@ static void drum_render(int32_t *out, uint32_t n)
             out[2u * (b + i)] += l > 32767 ? 32767 : l < -32767 ? -32767 : l;
             out[2u * (b + i) + 1u] += r > 32767 ? 32767 : r < -32767 ? -32767 : r;
         }
+#endif
         PF_LAP(PF_BLIM);
     }
 }

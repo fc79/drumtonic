@@ -21,15 +21,27 @@
 #endif
 static void app_idle(void);
 #define LCD_IDLE app_idle
+#define APP_AUDIO_Q23 (!BOARD_SMK37)            /* the FM-1: the limiter's 24 bits to the codec, MASTER in them (fx.c) */
+#if !BOARD_SMK37
+#define APP_KEY_DOWN live_down                  /* the timer's key scan: a hit by hand started sooner (below) */
+#endif
 #include "platform.c"
 #include "perf.h"                               /* (PERF_TEST: where the audio's time goes; else empty) */
 
 static void seq_block(void);
+#if BOARD_SMK37
 #define DRUM_BLOCK_HOOK seq_block               /* the sequencer's clock, in the audio ISR */
+#else
+static void app_block(void);
+#define DRUM_BLOCK_HOOK app_block               /* the hits the key scan started, the sequencer's clock: the audio ISR */
+#endif
 #if !BOARD_SMK37
 #define DRUM_NCH 10u                            /* BD SD CP CH OH LT MT HT RS CY: the factory kits' 8 and two toms */
 #define DRUM_SENDS 1                            /* the reverb's and the delay's buses (fx.c) */
 #define DRUM_CPU2 1                             /* half the channels and the reverb on the second core (platform.c) */
+static void lfo_hit(uint32_t ch);
+#define DRUM_HIT_HOOK(ch) lfo_hit(ch)           /* every hit: an LFO on TRIG starts its cycle (lfo.c) */
+#define DRUM_METER 1                            /* each channel's peak, for MIX's and LIVE's meters */
 #endif
 #include "drum.c"
 #include "kits.c"
@@ -54,6 +66,29 @@ static uint32_t mot_ratch(uint32_t pat, uint32_t ch, uint32_t st);
 static void rec_micro(uint32_t pat, uint32_t ch, uint32_t st, int32_t m);
 #define SEQ_REC_MICRO(pat, ch, st, m) rec_micro(pat, ch, st, m)   /* (REC FREE: ui_fm1.c) */
 #include "seq_fm1.c"                            /* (32 patterns up to 64 steps: app_fm1.c) */
+
+/* a hit by hand heard sooner (2026-11-25, the user): the timer's key scan starts it, nested in a render too, at the
+ * render's next block, not the main loop at the next render (on average half a render sooner, at most a render). Only
+ * a key that surely just hits a channel now (live_ok, main's: REC's whites, the blacks off LIVE and SONG), with no
+ * button held; main then makes the rest of the hit (the screen, its MIDI out, REC) without starting it again */
+static volatile uint32_t live_ok;               /* main -> timer: the note keys that hit live_ch[key] at 100 now */
+static uint8_t live_ch[32];
+static volatile uint8_t live_req[DRUM_NCH], live_did[32];   /* timer: hits asked, a channel's; presses it started, a key's */
+static uint8_t live_seen[DRUM_NCH], live_took[32];   /* (the audio ISR's, main's: those taken) */
+static void live_down(uint32_t keys)            /* the timer: the note keys just pressed */
+{
+    uint32_t k = keys & live_ok, i;
+    if (!k || fm1_in.buttons) return;
+    for (i = 0; k; i++, k >>= 1)
+        if (k & 1u) { live_req[live_ch[i] % DRUM_NCH]++; live_did[i]++; }
+}
+static void app_block(void)                     /* the audio ISR, each block (DRUM_BLOCK_HOOK) */
+{
+    uint32_t ch;
+    for (ch = 0; ch < DRUM_NCH; ch++)
+        if (live_req[ch] != live_seen[ch]) { live_seen[ch] = live_req[ch]; drum_hit_isr(ch, 100, 0); }
+    seq_block();
+}
 #endif
 
 /* ---- the sound */
@@ -128,15 +163,23 @@ static void say(const char *s)                  /* the state band's message: cut
 
 /* ---- playing */
 static uint32_t hit_ms[DRUM_NCH];
+static uint32_t hit_t;                          /* ui: the time the key making this hit went down (key_down_t) */
+static uint8_t hit_t_on;                        /* (0: now, MIDI's) */
+static uint8_t hit_pre;                         /* ui: the key scan already started this hit (live_down) */
 static void hit(uint32_t ch, uint32_t vel, int32_t semi, int midi_in)   /* a hit by hand: a key, a pad, MIDI */
 {
-    drum_trigger(ch, vel, semi);
+    if (!hit_pre) drum_trigger(ch, vel, semi);
     hit_ms[ch] = fm1_ms;
     if (!midi_in && !semi) {                    /* out as the sequencer's hits (not what came in: no loop) */
         midi_send(0x99, 36u + ch, vel);
         midi_send(0x89, 36u + ch, 0);
     }
+#if BOARD_SMK37
     if (rec && seq.run && !semi) seq_rec(ch, vel);   /* (chromatic notes are not recorded: a step has no pitch) */
+#else
+    if (rec && seq.run && !semi) seq_rec(ch, vel, hit_t_on ? hit_t : fm1_ticks());   /* (chromatic notes are not
+                                                 * recorded: a step has no pitch; where it was heard, seq_fm1.c) */
+#endif
 }
 
 #define C_GREY RGB(90, 90, 90)
@@ -171,9 +214,13 @@ static void midi_in(void)
     while (midi_get(&st, &d1, &d2)) {           /* (USB, and the FM-1's TRS jack) */
         uint32_t ty = st & 0xF0u;
         if (st == 0xF8u) { if (seq.ext) seq.clk_in++; continue; }
+#if BOARD_SMK37
         if (st == 0xFAu) { if (seq.ext) seq_play(); continue; }
         if (st == 0xFBu) { if (seq.ext) seq.run = 1; continue; }
         if (st == 0xFCu) { if (seq.ext) seq_stop(); continue; }
+#else
+        if (st == 0xFAu || st == 0xFBu || st == 0xFCu) continue;   /* (the FM-1: seq_rx, in the ISR, in their order) */
+#endif
         if (ty == 0x90u && d2 && d1 >= 36u && d1 < 36u + DRUM_NCH)
             hit(d1 - 36u, d2, 0, 1);
     }

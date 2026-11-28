@@ -617,7 +617,10 @@ fails before it reaches the guard**; that is what the mask ROM is for. **[code]*
 - `app_audio()` runs in the audio interrupt, every 5.8 ms, with 256 stereo frames at 44.1 kHz. **[code]**
 - The buffer arrives **zeroed**: add to it. Full scale is +-32767; more is clipped. **[code]**
 - After you come the MASTER knob, the clip, the USB audio stream and the codec. The codec gets the signal 6 dB under
-  its full scale so the output stage does not distort. **[code]**
+  its full scale (Dinghy's choice, so the output stage does not distort). **[code]**
+- Or define `APP_AUDIO_Q23 1` before including platform.c: then your buffer leaves in Q23 (+-8388607). USB takes it
+  rounded to 16 bits at full level, and the codec takes it times the MASTER knob at full scale, 24 bits. Drumtonic
+  does this on the FM-1; at full scale the user heard no distortion on the jack (2026-11-25). **[code]** **[device]**
 - USB audio shows the FM-1 as a 16-bit stereo input at 44.1 or 48 kHz; at 48 the platform resamples. The computer
   records exactly what the output plays. **[code]** **[unit]**
 
@@ -731,7 +734,7 @@ The panel is small and is often played standing, in the dark. What worked on the
 - **Few combinations**, in families that always mean the same thing (one button is always "copy", one is always
   "go and come back").
 - **Ask before anything is lost**, with "no" and "yes" on two buttons in the order they sit on the panel.
-- **Hold a button to see what it does** (250 ms).
+- **Hold a button to see what it does** (400 ms).
 - **Knobs accelerate from their speed**, measured as detents over time since the last read, so a slow main loop
   does not hide a fast turn. An encoder detent is one full quadrature cycle.
 - **Dim LEDs as landmarks.** A short pulse each scan gives about 1/24 brightness: "something is here".

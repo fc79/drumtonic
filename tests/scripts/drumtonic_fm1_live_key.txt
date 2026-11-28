@@ -1,0 +1,40 @@
+# Drumtonic on the FM-1: a hit by hand started by the key scan (live_down, 2026-11-25), at the render's next block:
+# once, not again by the main loop; not with a button held (HOME + black: solo, no hit); REC's whites too, and a
+# white without REC is no hit (on STEPS: a step).
+# keys: black b = bit BLACK[b] (1 3 5 8 10 13 15 17 20 22 25), white w = bit WHITE[w] (0 2 4 6 7 9 11 12 14 16 ...)
+# buttons: 8 HOME 11 SEQ 12 PLAY 13 REC
+50 btn 11
+200 btn 11
+300 expect 0 livereq 5
+# stopped, on STEPS: black 6 (LT, channel 5, bit 13) is LT's hit
+400 keys 0x2000
+450 keys 0
+500 expect 1 livereq 5
+500 expect 0 trig 5
+500 expect 5 ch
+# again: one more, still none by the main loop
+600 keys 0x2000
+650 keys 0
+700 expect 2 livereq 5
+700 expect 0 trig 5
+# HOME held + black 6: solo, no hit
+800 btndown 8
+850 keys 0x2000
+900 keys 0
+950 btnup 8
+1000 expect 2 livereq 5
+1000 expect 0 trig 5
+1000 expect 32 solo
+# white 1 (BD, bit 0) without REC, on STEPS: a step, no hit
+1100 keys 0x1
+1150 keys 0
+1200 expect 0 livereq 0
+# REC on, playing: white 1 is BD's hit, by the key scan, recorded
+1300 btn 13
+1400 btn 12
+1600 keys 0x1
+1650 keys 0
+1700 expect 1 livereq 0
+1700 expect 0 trig 0
+1800 btn 12
+1900 end

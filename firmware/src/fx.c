@@ -9,7 +9,7 @@
  *            allpasses a side; the right reads the combs with alternate signs), PLATE, HALL, ROOM, GATED; a low cut and
  *            PRE DLY on the send, WIDTH after
  *   delay    a note value of the tempo, slewed (a change warps instead of clicking), feedback through a darkening
- *            one-pole, 12-bit line; TAPE above 0 adds wow and flutter, saturation in the loop and a darker loop, more
+ *            one-pole, 14-bit line (12 until 2026-11-26); TAPE above 0 adds wow and flutter, saturation in the loop and a darker loop, more
  *            as it turns; PING: the left at the time, the right at twice it
  *   master   DRIVE (a soft clip), FILTER (one knob: low-pass under the middle, high-pass over it; 24 dB an octave, two
  *            state-variable stages, until 2026-11-12 one: 12 dB) with RESO, then the limiter
@@ -26,12 +26,21 @@
 #define FX_SR 44100.0f
 #define FX_DLEN 65536u                          /* the delay line: 1.49 s */
 static int16_t fx_dline[FX_DLEN] POOL;
+#define FX_DS 8192.0f                           /* the delay line's 0 dB: 14 bits, +12 dB of room above (the user, 2026-11-26;
+                                                 * 2048 until then, 12 bits, +24: the host's worst, every channel's LEVEL,
+                                                 * DLY and FDBK up, peaked at -1 dB) */
 #define FX_D2R 512u                             /* TO REV's ring: the delay's echo, 14 bits (8192 is 1.0), read by the
                                                  * reverb 256 frames later (fx_render) */
 static int16_t fx_d2r[FX_D2R];
 #define FX_LA 64                                /* the limiter's look-ahead: 1.45 ms */
 #define FX_CEIL 0.98f                           /* its ceiling (-0.18 dBFS) */
+#define FX_OMAX (APP_AUDIO_Q23 ? 8388607.0f : 32767.0f)   /* out: Q23 on the FM-1 (24 bits to the codec, platform.c) */
 static volatile float fx_gr;                   /* ISR -> main: the most gain reduction since the screen looked, dB (<= 0) */
+static volatile float fx_cpk;                  /* ISR -> main: the highest peak into the compressor since the screen took it */
+static volatile float fx_pk, fx_lg = 1.0f;     /* ISR -> main, since the screen took them: the highest peak into the limiter
+                                                 * (the louder side; 1.0 full scale) and the limiter's least gain (<= 1) */
+#define FX_F_TOP 14.287712f                     /* log2(20000): the low-pass's open end */
+#define FX_F_BOT 4.321928f                      /* log2(20): the high-pass's */
 static const int32_t FX_CL[4] = {1116, 1188, 1277, 1356}, FX_AL[2] = {556, 441}, FX_ALR[2] = {579, 457};
 #define FX_RV_QUIET (1356 + 8192)
 static const float FX_BEATS[13] = {0.125f, 1.0f / 6.0f, 0.25f, 1.0f / 3.0f, 0.375f, 0.5f, 2.0f / 3.0f, 0.75f, 1.0f,
@@ -45,7 +54,9 @@ static struct {                                 /* what the knobs mean (main: fx
     int32_t tape, ping;
     float drive, c_thr, c_slope, c_atk, c_rel, c_mix, c_fall, c_mkt, c_hpa;
     int32_t c_on, f_mode;                       /* filter: 0 off, 1 LP, 2 HP */
-    float f_g, f_k;
+    float f_oct, f_k;                           /* the filter's cutoff wanted, log2 of Hz, and RESO's k (fx_filter glides) */
+    float gain;                                 /* GAIN, linear: after the filter, into the limiter */
+    float crush;                                /* BITS: the echo's steps from 0 to full scale (2^(bits-1)), 0 off */
 } fx_p;
 static struct {                                 /* (ISR) */
     float cdmp[4];                              /* CLASSIC's dampings (its lines: fx_rv.c rv) */
@@ -59,6 +70,8 @@ static struct {                                 /* (ISR) */
     float lsum, lgr;                            /* (lsum: lb's sum; lgr: the gain after the release) */
     int32_t li, lhold;                          /* (where in the rings; samples since a gain under 1 was wanted) */
     float s1[2], s2[2], s3[2], s4[2];           /* the filter's state, its two stages, L and R */
+    int32_t fm;                                 /* the filter as it runs: 0 off, 1 LP, 2 HP; its cutoff (log2 Hz), RESO's k */
+    float foct, fk;
 } fx POOL;
 
 /* ---- small maths */
@@ -156,7 +169,12 @@ static void fx_apply_x(const uint8_t *kx)       /* from a kit's kitx (the ISR: a
     fx_p.dl_hpa = fx_hpa(x[FX_DL_HPF]);
     fx_p.ping = x[FX_DL_PING] != 0u;
     fx_p.dl_rv = (float)fx_get(x, FX_DL_REV) / 100.0f;   /* TO REV: the delay into the reverb */
+    fx_p.crush = x[FX_DL_BITS] ? (float)(1u << (12u - (uint32_t)fx_get(x, FX_DL_BITS) % 13u)) : 0.0f;   /* (12 bits: 2048) */
     fx_p.drive = x[FX_M_DRIVE] ? 1.0f + 15.0f * fx_pot(x[FX_M_DRIVE]) : 0.0f;
+    {   /* (0 dB: exactly 1, nothing done: fx_exp2 is close, not exact) */
+        uint32_t gv = fx_get(x, FX_M_GAIN);
+        fx_p.gain = gv == FX_GAIN0 ? 1.0f : fx_db2lin(((float)gv - (float)FX_GAIN0) * 0.5f);
+    }
     fx_p.c_on = x[FX_M_RATIO] > 0u;
     fx_p.c_thr = -48.0f + 48.0f * fx_pot(x[FX_M_THRESH]);
     fx_p.c_slope = 1.0f - 1.0f / FX_RATIO[x[FX_M_RATIO] % 10u];
@@ -171,9 +189,7 @@ static void fx_apply_x(const uint8_t *kx)       /* from a kit's kitx (the ISR: a
     fx_p.c_mkt = fx_db2lin(-fx_p.c_thr * fx_p.c_slope * FX_MK);   /* the make-up: a share of what a full-scale peak loses */
     if (f == 64u) fx_p.f_mode = 0;
     else {                                      /* the cutoff: down from 20 kHz, or up from 20 Hz, 10 octaves */
-        float fc = f < 64u ? 20000.0f * fx_exp2(-(float)(64u - f) * (10.0f / 64.0f)) : 20.0f * fx_exp2((float)(f - 64u) * (10.0f / 63.0f));
-        float w = 3.14159265f * fc / FX_SR;
-        fx_p.f_g = w < 1.4f ? w * (1.0f + w * w * (1.0f / 3.0f)) : 1.4f * 1.65f;   /* ~tan(w) */
+        fx_p.f_oct = f < 64u ? FX_F_TOP - (float)(64u - f) * (10.0f / 64.0f) : FX_F_BOT + (float)(f - 64u) * (10.0f / 63.0f);
         fx_p.f_k = 0.7654f - 0.6854f * fx_pot(x[FX_M_RESO]);   /* (the second stage: Q 1.31, a Butterworth, .. 12.5) */
         fx_p.f_mode = f < 64u ? 1 : 2;
     }
@@ -224,7 +240,7 @@ static inline __attribute__((always_inline)) float fx_tap(int32_t w, float d)   
     fr = rp - (float)i0;
     i0 &= (int32_t)(FX_DLEN - 1u);
     i1 = (i0 + 1) & (int32_t)(FX_DLEN - 1u);
-    return ((float)fx_dline[i0] + ((float)fx_dline[i1] - (float)fx_dline[i0]) * fr) * (1.0f / 2048.0f);
+    return ((float)fx_dline[i0] + ((float)fx_dline[i1] - (float)fx_dline[i0]) * fr) * (1.0f / FX_DS);
 }
 static void fx_delay(const int32_t *bus, float *l, float *r, int16_t *wet, uint32_t at, uint32_t n)   /* wet: its echo, mono, into
                                                  * fx_d2r from at (TO REV) */
@@ -261,7 +277,7 @@ static void fx_delay(const int32_t *bus, float *l, float *r, int16_t *wet, uint3
         if (fx_absf(lp) < 1e-20f) lp = 0.0f;
         s = lp;
         if (tape) { s = fx_tanh(lp * g) * ig; hp += (s - hp) * 0.0042725f; s -= hp; }   /* (30 Hz: no DC past unity) */
-        k = (int32_t)((x + s) * 2048.0f);
+        k = (int32_t)((x + s) * FX_DS);
         k = k > 32767 ? 32767 : k < -32767 ? -32767 : k;
         fx_dline[w] = (int16_t)k;
         w = (w + 1) & (int32_t)(FX_DLEN - 1u);
@@ -288,6 +304,22 @@ static float fx_l[256], fx_r[256];
 #ifdef DRUM_CPU2
 static float fx_dl[256], fx_dr[256];            /* the delay's own lines, beside the reverb on core 1 (one pair for both
                                                  * ways: until 2026-11-25 each had its own, 2 KB) */
+/* BITS (the user, 2026-11-26): the echo, as it leaves the delay, on fewer bits; the line itself stays clean, so each
+ * repeat is crushed once, and TO REV takes the echo as it is heard. Its own loop, only when on: fx_delay's is
+ * untouched (a branch in a hot loop costs the FM-1 points of CPU). (int)(v + 16384.5) - 16384: v rounded, no branch,
+ * for |v| < 16384: v is at most 2048 x 4, the line's top */
+static void fx_crush(float *dl, float *dr, int16_t *wet, uint32_t at, uint32_t n)
+{
+    const float s = fx_p.crush, is = 1.0f / s;
+    uint32_t i;
+    for (i = 0; i < n; i++) {
+        float a = (float)((int32_t)(dl[i] * s + 16384.5f) - 16384) * is, b = (float)((int32_t)(dr[i] * s + 16384.5f) - 16384) * is;
+        float e = (a + b) * (0.5f * 8192.0f);
+        dl[i] = a;
+        dr[i] = b;
+        wet[(at + i) & (FX_D2R - 1u)] = (int16_t)(e > 32767.0f ? 32767.0f : e < -32767.0f ? -32767.0f : e);
+    }
+}
 #endif
 /* TO REV: the delay's echo into the reverb, a fixed 256 frames (5.8 ms) later: the reverb's input (fx_rvin) is made
  * before the delay runs, so it takes what the delay gave before (the user's choice, 2026-11-16: a block later, not one
@@ -342,6 +374,81 @@ static void fx_late_start(void)                 /* app_audio, first thing */
 }
 #endif
 
+/* The master's filter: two state-variable filters (TPT) in a row, both sides: 24 dB an octave; the first a fixed Q 0.54,
+ * the second RESO's (at 0 a Butterworth). The user, 2026-11-26: its knob's steps were heard and OFF clicked. Now its
+ * cutoff and RESO glide to the knob's, ~15 ms, set every FX_FCH frames (the loop inside the same as before: a branch or
+ * more work in a hot loop costs the FM-1 CPU); leaving LP or HP it first opens up (LP to 20 kHz, HP to 20 Hz), then
+ * fades to the dry sound over FX_FCH frames; coming in from OFF it starts open, from silence, faded in, and closes to
+ * the knob. */
+#define FX_FCH 64u
+#define FX_F_A 0.092f                           /* the glide a chunk: 1 - e^(-1.45 ms / 15 ms) */
+/* One frame through both filters: in X, out to Y (a macro, so the loop compiles as it did before it was shared). */
+#define FX_F_STEP(X, Y) do { \
+        float hpo = ((X) - (g + k1) * s1 - s2) * a1, bp = g * hpo + s1, lpo = g * bp + s2, y_; \
+        s1 = g * hpo + bp; \
+        s2 = g * bp + lpo; \
+        y_ = lp ? lpo : hpo; \
+        hpo = (y_ - (g + k) * s3 - s4) * a2; bp = g * hpo + s3; lpo = g * bp + s4; \
+        s3 = g * hpo + bp; \
+        s4 = g * bp + lpo; \
+        (Y) = lp ? lpo : hpo; \
+    } while (0)
+static void fx_filter(float *l, float *r, uint32_t n)
+{
+    const float k1 = 1.8478f;
+    uint32_t b, i, c;
+    if (!fx.fm && !fx_p.f_mode) return;
+    for (b = 0; b < n; b += FX_FCH) {
+        const uint32_t m = n - b < FX_FCH ? n - b : FX_FCH;
+        int32_t fade = 0;                       /* 1: in from the dry, -1: out to it */
+        float w, g, k, a1, a2;
+        int lp;
+        if (fx.fm && fx_p.f_mode != fx.fm) {   /* leaving: open up, then out */
+            const float open = fx.fm == 1 ? FX_F_TOP : FX_F_BOT;
+            fx.foct += (open - fx.foct) * FX_F_A;
+            if (fx_absf(open - fx.foct) < 0.05f) fade = -1;
+        } else if (!fx.fm) {                    /* coming in */
+            fx.fm = fx_p.f_mode;
+            fx.foct = fx.fm == 1 ? FX_F_TOP : FX_F_BOT;
+            fx.fk = fx_p.f_k;
+            for (c = 0; c < 2u; c++) fx.s1[c] = fx.s2[c] = fx.s3[c] = fx.s4[c] = 0.0f;
+            fade = 1;
+        } else {
+            fx.foct += (fx_p.f_oct - fx.foct) * FX_F_A;
+            fx.fk += (fx_p.f_k - fx.fk) * FX_F_A;
+        }
+        w = 3.14159265f * fx_exp2(fx.foct) / FX_SR;
+        g = w < 1.4f ? w * (1.0f + w * w * (1.0f / 3.0f)) : 1.4f * 1.65f;   /* ~tan(w) */
+        k = fx.fk;
+        a1 = 1.0f / (1.0f + g * (g + k1));
+        a2 = 1.0f / (1.0f + g * (g + k));
+        lp = fx.fm == 1;
+        for (c = 0; c < 2u; c++) {
+            float *x = (c ? r : l) + b, s1 = fx.s1[c], s2 = fx.s2[c], s3 = fx.s3[c], s4 = fx.s4[c];
+            if (!fade) {
+                for (i = 0; i < m; i++) FX_F_STEP(x[i], x[i]);
+            } else {                            /* (a straight line over the chunk: the filtered from 0 to 1, or back;
+                                                 * its own loop, so the plain one stays as it was and no buffer) */
+                const float d = 1.0f / (float)m;
+                for (i = 0; i < m; i++) {
+                    const float dry = x[i], t = (float)(fade > 0 ? i + 1u : m - 1u - i) * d;
+                    float wet;
+                    FX_F_STEP(dry, wet);
+                    x[i] = dry + (wet - dry) * t;
+                }
+            }
+            fx.s1[c] = fx_absf(s1) < 1e-20f ? 0.0f : s1;
+            fx.s2[c] = fx_absf(s2) < 1e-20f ? 0.0f : s2;
+            fx.s3[c] = fx_absf(s3) < 1e-20f ? 0.0f : s3;
+            fx.s4[c] = fx_absf(s4) < 1e-20f ? 0.0f : s4;
+        }
+        if (fade < 0) {                         /* (out: off from the next chunk; a new mode comes in then) */
+            fx.fm = 0;
+            if (!fx_p.f_mode) break;
+        }
+    }
+}
+
 static void fx_render(int32_t *out, uint32_t n)
 {
     float *l = fx_l, *r = fx_r;
@@ -365,6 +472,7 @@ static void fx_render(int32_t *out, uint32_t n)
         uint32_t m = fx_rvq_n;
         for (i = 0; i < n; i++) dl[i] = dr[i] = 0.0f;
         fx_delay(drum_bus[1], dl, dr, fx_d2r, fx_d2r_w, n);
+        if (fx_p.crush > 0.0f) fx_crush(dl, dr, fx_d2r, fx_d2r_w, n);
         if (drum_c1_busy) {                     /* (cpu2_wait never fails today: fm1_c1_fail stops all. With one core
                                                  * as a fall-back, docs/dev/ONE-CORE.md, this needs one: fx_rvl here) */
             (void)PF_WAIT(cpu2_wait(), PF_DLY, PF_RVW);
@@ -380,10 +488,18 @@ static void fx_render(int32_t *out, uint32_t n)
         float *dl = fx_dl, *dr = fx_dr;
         for (i = 0; i < n; i++) dl[i] = dr[i] = 0.0f;
         fx_delay(drum_bus[1], dl, dr, fx_d2r, fx_d2r_w, n);
+        if (fx_p.crush > 0.0f) fx_crush(dl, dr, fx_d2r, fx_d2r_w, n);
         if (PF_WAIT(cpu2_wait(), PF_DLY, PF_RVW) != 0) fx_reverb(fx_rvbus, l, r, n);   /* (it failed: here) */
         else PF_C1(PF_RV1);
         for (i = 0; i < n; i++) { l[i] += dl[i]; r[i] += dr[i]; }
         PF_LAP(PF_DLY);
+    } else if (fx_p.crush > 0.0f) {              /* (one core, BITS on: the delay into its own lines, crushed, added) */
+        float *dl = fx_dl, *dr = fx_dr;
+        fx_reverb(fx_rvbus, l, r, n);
+        for (i = 0; i < n; i++) dl[i] = dr[i] = 0.0f;
+        fx_delay(drum_bus[1], dl, dr, fx_d2r, fx_d2r_w, n);
+        fx_crush(dl, dr, fx_d2r, fx_d2r_w, n);
+        for (i = 0; i < n; i++) { l[i] += dl[i]; r[i] += dr[i]; }
     } else {
         fx_reverb(fx_rvbus, l, r, n);
         fx_delay(drum_bus[1], l, r, fx_d2r, fx_d2r_w, n);
@@ -400,6 +516,16 @@ static void fx_render(int32_t *out, uint32_t n)
     fx_d2r_w = (fx_d2r_w + n) & (FX_D2R - 1u);
     if (fx_p.drive > 0.0f)
         for (i = 0; i < n; i++) { l[i] = fx_tanh(l[i] * fx_p.drive) * 0.7f; r[i] = fx_tanh(r[i] * fx_p.drive) * 0.7f; }
+    {   /* COMP's meter: the compressor's input (on or off), one frame in 16 (a loop over all cost too much, see the
+         * limiter's) */
+        float pk = 0.0f;
+        for (i = 0; i < n; i += 16u) {
+            float a = fx_absf(l[i]), b = fx_absf(r[i]);
+            if (a > pk) pk = a;
+            if (b > pk) pk = b;
+        }
+        if (pk > fx_cpk) fx_cpk = pk;
+    }
     if (fx_p.c_on) {                            /* the compressor: a peak detector (high-passed if SC HPF is on), its fall at most
                                                  * RELEASE's, 6 dB knee, the make-up as THRESH and RATIO set it */
         float det = fx.c_det, env = fx.c_env, gmin = 0.0f, hl = fx.c_hp[0], hr = fx.c_hp[1], hpa = fx_p.c_hpa;
@@ -424,29 +550,10 @@ static void fx_render(int32_t *out, uint32_t n)
     } else {
         fx.c_mk = 1.0f;                         /* (on again: from no make-up) */
     }
-    if (fx_p.f_mode) {                          /* two state-variable filters (TPT) in a row, both sides: 24 dB an octave;
-                                                 * the first a fixed Q 0.54, the second RESO's (at 0 a Butterworth) */
-        const float g = fx_p.f_g, k1 = 1.8478f, k = fx_p.f_k;
-        const float a1 = 1.0f / (1.0f + g * (g + k1)), a2 = 1.0f / (1.0f + g * (g + k));
-        const int lp = fx_p.f_mode == 1;
-        uint32_t c;
-        for (c = 0; c < 2u; c++) {
-            float *x = c ? r : l, s1 = fx.s1[c], s2 = fx.s2[c], s3 = fx.s3[c], s4 = fx.s4[c];
-            for (i = 0; i < n; i++) {
-                float hpo = (x[i] - (g + k1) * s1 - s2) * a1, bp = g * hpo + s1, lpo = g * bp + s2, y;
-                s1 = g * hpo + bp;
-                s2 = g * bp + lpo;
-                y = lp ? lpo : hpo;
-                hpo = (y - (g + k) * s3 - s4) * a2; bp = g * hpo + s3; lpo = g * bp + s4;
-                s3 = g * hpo + bp;
-                s4 = g * bp + lpo;
-                x[i] = lp ? lpo : hpo;
-            }
-            fx.s1[c] = fx_absf(s1) < 1e-20f ? 0.0f : s1;
-            fx.s2[c] = fx_absf(s2) < 1e-20f ? 0.0f : s2;
-            fx.s3[c] = fx_absf(s3) < 1e-20f ? 0.0f : s3;
-            fx.s4[c] = fx_absf(s4) < 1e-20f ? 0.0f : s4;
-        }
+    fx_filter(l, r, n);
+    if (fx_p.gain != 1.0f) {                    /* GAIN: the level into the limiter (and its meter) */
+        const float g = fx_p.gain;
+        for (i = 0; i < n; i++) { l[i] *= g; r[i] *= g; }
     }
     PF_LAP(PF_MAST);
     {   /* the limiter: the gain each sample wants (ceiling / peak), the least over the look-ahead, a release, then a
@@ -458,6 +565,7 @@ static void fx_render(int32_t *out, uint32_t n)
         int32_t lhold = fx.lhold, qn = -1;      /* (qn: q's length, -1 not built) */
         uint8_t q[FX_LA];
         float lgr = fx.lgr, lsum = fx.lsum;
+        const float og = APP_AUDIO_Q23 ? 8388608.0f : 32768.0f;   /* Q23 (the MASTER knob: platform.c, the jack only) */
         for (i = 0; i < n; i++) {
             float a = fx_absf(l[i]) > fx_absf(r[i]) ? fx_absf(l[i]) : fx_absf(r[i]), want = a > FX_CEIL ? FX_CEIL / a : 1.0f;
             float least = want, lv, rv, g;
@@ -480,11 +588,23 @@ static void fx_render(int32_t *out, uint32_t n)
             lv = fx.la[0][li] * g; rv = fx.la[1][li] * g;   /* (the sample of FX_LA ago) */
             fx.la[0][li] = l[i]; fx.la[1][li] = r[i];
             li = li + 1u == FX_LA ? 0u : li + 1u;
-            lv *= 32768.0f; rv *= 32768.0f;
-            out[2u * i] = (int32_t)(lv > 32767.0f ? 32767.0f : lv < -32767.0f ? -32767.0f : lv);
-            out[2u * i + 1u] = (int32_t)(rv > 32767.0f ? 32767.0f : rv < -32767.0f ? -32767.0f : rv);
+            lv *= og; rv *= og;
+            out[2u * i] = (int32_t)(lv > FX_OMAX ? FX_OMAX : lv < -FX_OMAX ? -FX_OMAX : lv);
+            out[2u * i + 1u] = (int32_t)(rv > FX_OMAX ? FX_OMAX : rv < -FX_OMAX ? -FX_OMAX : rv);
         }
         fx.li = (int32_t)li; fx.lhold = lhold; fx.lgr = lgr; fx.lsum = lsum;
+        {   /* the meters, out of the loop (in it they cost the FM-1 about 4 points of SETTINGS > CPU with the channels',
+             * 2026-11-26): the level into the limiter one frame in 16, its gain at the block's end (its release, 120 ms,
+             * keeps a cut from a block's peak there). The screen takes them and sets 0 and 1 */
+            float pk = 0.0f, lg = lsum * (1.0f / (float)FX_LA);
+            for (i = 0; i < n; i += 16u) {
+                float a = fx_absf(l[i]), b = fx_absf(r[i]);
+                if (a > pk) pk = a;
+                if (b > pk) pk = b;
+            }
+            if (pk > fx_pk) fx_pk = pk;
+            if (lg < fx_lg) fx_lg = lg;
+        }
     }
     PF_LAP(PF_LIM);
 }

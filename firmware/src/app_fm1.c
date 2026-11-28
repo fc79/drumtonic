@@ -848,10 +848,29 @@ static int host_probe(const char *name, const int *a, int n, int *got)   /* test
                                                                          * ratchets) */
     else if (IS("lfo")) *got = lfos[A(0) % SEQ_NPAT][A(1) % NLFO].used ? lfos[A(0) % SEQ_NPAT][A(1) % NLFO].param : -1;
     else if (IS("lfooff")) *got = mot_lfo_off[A(0) % DRUM_NCH][A(1) % P_COND];
+    else if (IS("lfosync")) *got = lfos[A(0) % SEQ_NPAT][A(1) % NLFO].sync;   /* pattern LFO: 0 FREE 1 SYNC 2 TRIG */
+    else if (IS("mpk")) *got = (int)(ui.mpk * 10.0f);                  /* the meters, dB x 10, as shown: the level into
+                                                 * the limiter */
+    else if (IS("mlim")) *got = (int)(ui.lim * 10.0f);                 /* the limiter's cut (>= 0) */
+    else if (IS("cpk")) *got = (int)(ui.cpk[A(0) % DRUM_NCH] * 10.0f);  /* a channel's level */
+    else if (IS("mpkin")) { int v = (int)(ui.mpk * 10.0f); *got = v >= (int)A(0) && v <= (int)A(1); }   /* 1: in lo..hi */
+    else if (IS("cin")) *got = (int)(ui.cin * 10.0f);                  /* COMP's input, dB x 10 */
+    else if (IS("cinin")) { int v = (int)(ui.cin * 10.0f); *got = v >= (int)A(0) && v <= (int)A(1); }   /* COMP's input */
+    else if (IS("fltm")) *got = fx.fm;                                  /* the master filter as it runs: 0 off, 1 LP, 2 HP */
+    else if (IS("floct")) *got = (int)(fx.foct * 100.0f);              /* its cutoff, log2 Hz x 100 */
+    else if (IS("fltin")) { int v = (int)(fx.foct * 100.0f); *got = v >= (int)A(0) && v <= (int)A(1); }
+    else if (IS("crush")) *got = (int)fx_p.crush;                      /* BITS: the echo's steps (2^(bits-1)), 0 off */
+    else if (IS("mhold")) *got = (int)(ui.mhold * 10.0f);
+    else if (IS("mholdin")) { int v = (int)(ui.mhold * 10.0f); *got = v >= (int)A(0) && v <= (int)A(1); }   /* the highest of 2 s */
+    else if (IS("cinhin")) { int v = (int)(ui.cinh * 10.0f); *got = v >= (int)A(0) && v <= (int)A(1); }
+    else if (IS("mlimin")) { int v = (int)(ui.lim * 10.0f); *got = v >= (int)A(0) && v <= (int)A(1); }
+    else if (IS("cpkin")) { int v = (int)(ui.cpk[A(0) % DRUM_NCH] * 10.0f); *got = v >= (int)A(1) && v <= (int)A(2); }
     else if (IS("param")) *got = (int)mot_base(A(0) % DRUM_NCH, A(1));  /* the knob's value: channel param */
     else if (IS("live")) { uint32_t v = mot_ov[A(0) % DRUM_NCH][A(1) % P_COND]; *got = v == MOT_NONE ? -1 : (int)v; }   /* what a lane plays now */
     else if (IS("fx")) *got = (int)fx_get(kitx + X_FX, A(0) % FX_NP);   /* as the knob shows it */
     else if (IS("undo")) *got = (undo.back >= 0) | (undo.fwd >= 0) << 1;   /* 1: OCT- has somewhere to go, 2: OCT+ */
+    else if (IS("pundo")) *got = (pick.back >= 0) | (pick.fwd >= 0) << 1;   /* the patterns picked: the same */
+    else if (IS("setpat")) *got = set.pat;                              /* the pattern SAVE keeps for power-on */
     else if (IS("guide")) *got = guide_btn();                            /* the button whose guide shows, -1 none */
     else if (IS("bot")) *got = bot_drop * 2 + bot_ok;                     /* the band's right side: fields left out * 2 + fits beside the left */
     else if (IS("big")) *got = fm1_ms < ui.big_until;                     /* the big bubble (GLO, HOME, undo) */
@@ -863,6 +882,8 @@ static int host_probe(const char *name, const int *a, int n, int *got)   /* test
     else if (IS("kitdirty")) *got = (int)kits_dirty() * 2 + (int)kit_differs(kit_cur);   /* some kit's edits * 2 + the one playing's */
     else if (IS("bpm")) *got = set.bpm;
     else if (IS("count")) { uint32_t i; *got = 0; for (i = 0; i < SEQ_NSTEP; i++) *got += seq_get(A(0), A(1), i) != 0; }   /* pattern channel: steps on */
+    else if (IS("livereq")) *got = live_req[A(0) % DRUM_NCH];   /* channel: hits by hand the key scan started */
+    else if (IS("trig")) *got = drum_req[A(0) % DRUM_NCH].seq;   /* channel: hits by hand the main loop started */
     else if (IS("hits")) *got = (int)seq_ev_w;                          /* the sequencer's hits so far */
     else if (IS("chhits")) *got = (int)seq_hits[A(0) % DRUM_NCH];   /* channel: hits out of the sequencer since power on (its
                                                                      * steps, ratchets, note repeat, beat repeat) */

@@ -1,0 +1,52 @@
+# Drumtonic on the FM-1: an LFO on TRIG (the SYNC knob's middle place, 2026-11-26, asked by the user) starts its cycle
+# again at every hit of its channel, the sequencer's and a MIDI note's; before the first hit it runs from PLAY as
+# SYNC. LFO 1 on BD's MIX (16), LFO 2 on LT's (P1: BD 4 hits a bar, LT none); SQR, 1 BAR (2 s at 120), DEPTH +30:
+# +19 the cycle's first half, -19 its second.
+# buttons: 5 LFO 6 EDIT 8 HOME 12 PLAY; encoders: 0 SELECT, 3 SHAPE, 5 SYNC; LT the black key 6 (bit 13)
+# (a first press only closes the opening; SHAPE moves one a turn, whatever its clicks)
+50 btn 8
+60 expect 4 count 0 0
+60 expect 0 count 0 5
+60 expect 120 bpm
+100 btn 6
+150 btndown 5
+200 enc 5 1
+250 btnup 5
+260 expect 16 lfo 0 0
+300 keys 0x2000
+350 keys 0
+360 expect 5 ch
+400 btndown 5
+450 enc 5 1
+500 btnup 5
+510 expect 16 lfo 0 1
+550 btn 5
+560 expect 5 view
+570 enc 0 -8
+580 enc 3 1
+585 enc 3 1
+590 enc 5 1
+600 expect 2 lfosync 0 0
+610 enc 0 1
+620 enc 3 1
+625 enc 3 1
+# the SYNC knob: SYNC, TRIG, FREE, one a click, and no further either way
+630 enc 5 1
+640 expect 2 lfosync 0 1
+650 enc 5 1
+660 expect 0 lfosync 0 1
+670 enc 5 1
+680 expect 0 lfosync 0 1
+690 enc 5 -1
+700 expect 2 lfosync 0 1
+720 shot
+800 btn 12
+# 1.3 s in: LT (no hit yet) as SYNC, in the bar's second half; BD 0.3 s after its last hit (SYNC: -19)
+2100 expect -19 lfooff 5 16
+2100 expect 19 lfooff 0 16
+# a MIDI note on LT at 1.4 s: its cycle's start at once (SYNC: -19), its second half 1.2 s later (SYNC: +19)
+2200 midi 0x99 41 100
+2220 expect 19 lfooff 5 16
+3400 expect -19 lfooff 5 16
+3450 shot
+3500 end

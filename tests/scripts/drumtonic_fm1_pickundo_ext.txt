@@ -1,0 +1,29 @@
+# Drumtonic on the FM-1 on a DAW's clock: a pick made after a song's END STOP, undone before it plays, leaves the song
+# ended and silent (the debugging cycle, 2026-11-28; before, the song's last pattern played once more). Song 1: P1, P2,
+# STOP. keys: white 3 = 0x10. buttons: 0 OCT- 3 SEL 8 HOME. (a first press only closes the opening; HOME twice:
+# SONG, SETTINGS, ALGORITHM on CLOCK: EXT; HOME: LIVE)
+50 btn 8
+100 song 1 1x1 2x1 stop
+200 btn 8
+250 btn 8
+300 enc 1 1
+400 btn 8
+410 expect 0 view
+450 btn 8
+460 expect 7 view
+500 btn 3
+550 btn 8
+600 btn 8
+610 expect 0 view
+1000 clock 120 960
+1500 midi 0xFA 0 0
+5700 expect 1 ended
+6000 keys 0x10
+6050 keys 0
+6060 expect 2 next
+6200 btndown 8
+6250 btn 0
+6300 btnup 8
+7600 expect 1 ended
+9600 expect 1 ended
+9800 end

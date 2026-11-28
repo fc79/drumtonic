@@ -1,0 +1,40 @@
+# Drumtonic on the FM-1: solo is evident (2026-11-27). HOME + a black key: that channel in solo; its black key blinks
+# slow (dim, then full for 512 ms each: fm1_ms bit 9) and flashes as it plays, the others dark; the state band says
+# SOLO BD (SOLO BD+1 with two) on every page and still fits (bot: fields dropped * 2 + fits). HOME + the same key: off.
+# blackled: 2 full, 1 dim. On SEQ the band drops LEN 16 (unchanged) to fit: bot 3. P1's BD at steps 1, 5, 11, 13: from PLAY at 100, hits at 100, 600, 1350, 1600, then +2000.
+# buttons: 8 HOME 11 SEQ 12 PLAY 2 FX; black 1 = 0x2, black 3 = 0x20
+50 btn 8
+100 btn 12
+200 btndown 8
+250 keys 0x2
+300 keys 0
+350 btnup 8
+360 expect 1 solo
+1200 expect 1 blackled 0
+1200 expect 0 blackled 1
+1800 expect 2 blackled 0
+1810 expect 1 bot
+# SEQ: the band fits with SOLO BD
+1900 btn 11
+2000 expect 3 bot
+# a second solo (CP): SOLO BD+1, both keys blink
+2100 btndown 8
+2150 keys 0x20
+2200 keys 0
+2250 btnup 8
+2260 expect 5 solo
+2300 expect 3 bot
+2600 expect 2 blackled 2
+# FX (REVERB): still fits
+2700 btn 2
+2800 expect 1 bot
+# HOME + black 1 and 3 again: off, the keys as before (dim, BD flashing as it plays)
+2900 btndown 8
+2950 keys 0x2
+3000 keys 0
+3050 keys 0x20
+3100 keys 0
+3150 btnup 8
+3160 expect 0 solo
+3200 expect 1 blackled 1
+3300 end

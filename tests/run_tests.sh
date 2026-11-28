@@ -35,6 +35,14 @@ run "Drumtonic, FM-1: GLO copy / paste / clear, SAVE and HOME + REC, a chain, ki
 run "Drumtonic, FM-1: a p-lock, knob motion, an LFO put on and taken off (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_motion.txt
 run "Drumtonic, FM-1: a gliding lane's place taken by a ratchet's (a paste, playing): the glide stops there (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_lane_reuse.txt
 run "Drumtonic, FM-1: an external clock, the downbeat, the steps made ahead of the latency (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_clock.txt
+run "Drumtonic, FM-1: an external clock: STOP and START at once play on, STOP stops, CONTINUE goes on (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_ext_stop_start.txt
+run "Drumtonic, FM-1: a hit by hand started by the key scan, once; not with a button held (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_live_key.txt
+run "Drumtonic, FM-1: a button held alone shows its guide after 400 ms; let go sooner, a tap (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_guide_time.txt
+run "Drumtonic, FM-1: an LFO on TRIG starts its cycle at each hit of its channel; the SYNC knob SYNC TRIG FREE (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_lfo_trig.txt
+run "Drumtonic, FM-1: the meters: the level into the limiter and its cut (MASTER, MIX, COMP, a MASTER knob's bubble), each channel's level after LEVEL and PAN (MIX, LIVE) (expect, shots)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_meters.txt
+run "Drumtonic, FM-1: GAIN on MASTER: -24..+12 dB in half dB, a stop at 0 dB, the level into the limiter (expect, shots)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_gain.txt
+run "Drumtonic, FM-1: BITS on DELAY 2: OFF, 12..1 bits on the echo (expect, shots)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_bits.txt
+run "Drumtonic, FM-1: the master filter glides: in from OFF open, closing to the knob, out to OFF opening then fading (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_filter_glide.txt
 run "Drumtonic, FM-1: the reverb and the delay sent (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_fx.txt
 rm -f build/host/kits16.flash
 run "Drumtonic, FM-1: 16 kits on MIX's white keys, GLO + key saves 12 and 16 (expect)" env HOST_FLASH=build/host/kits16.flash sh tests/run_host.sh tests/scripts/drumtonic_fm1_kits16.txt
@@ -61,6 +69,11 @@ run "Drumtonic, FM-1: it loads after a restart: its tempo, songs empty, SAVE dim
 run "Drumtonic, FM-1: micro timing, a step held + OCT-/OCT+ (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_micro.txt
 run "Drumtonic, FM-1: micro timing on knob 2, stopping at 0 on its way across (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_micro_knob.txt
 run "Drumtonic, FM-1: HOME + OCT- / OCT+ undo and redo; a change after an undo keeps the redo; a knob, a REC pass (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_undo.txt
+run "Drumtonic, FM-1: a pattern picked is undone, newest first with the edits; waiting, playing, a chain, a song with its round (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_pickundo.txt
+run "Drumtonic, FM-1: solo is evident: its black key blinks slow, the band says SOLO BD on every page and fits (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_solo.txt
+run "Drumtonic, FM-1: the band with a solo, worst case: 17-32 then STEPS give way, nothing over the left (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_band_solo.txt
+run "Drumtonic, FM-1: pick undo, the debugging cycle: OCT-/OCT+ glow for picks, a REC pass past a pick undone first, a SEL jump kept (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_pickundo_review.txt
+run "Drumtonic, FM-1: a pick after a song's END STOP on a DAW's clock, undone: still ended and silent (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_pickundo_ext.txt
 run "Drumtonic, FM-1: GLO and HOME held alone show their guide after 250 ms; a gesture with them, a big bubble (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_bubbles.txt
 run "Drumtonic, FM-1: a long message stays in its buffer (black 1 picks BD after one) (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_msg.txt
 run "Drumtonic, FM-1: the chosen track's black key: blinking stopped, lit playing on SEQ, EDIT, ENV (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_chled.txt

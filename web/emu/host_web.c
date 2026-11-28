@@ -210,8 +210,10 @@ static void platform_poll(void)                 /* one call = one millisecond */
         app_audio(blk, HALF_FRAMES);
         for (i = 0; i < HALF_FRAMES; i++) {
             w = (emu_ring_w + i) % EMU_RING;
-            emu_ring[2u * w] = (int16_t)(blk[2u * i] > 32767 ? 32767 : blk[2u * i] < -32767 ? -32767 : blk[2u * i]);
-            emu_ring[2u * w + 1u] = (int16_t)(blk[2u * i + 1u] > 32767 ? 32767 : blk[2u * i + 1u] < -32767 ? -32767 : blk[2u * i + 1u]);
+            int32_t a = APP_AUDIO_Q23 ? audio_q15(blk[2u * i]) : blk[2u * i];   /* (as tests/host.c) */
+            int32_t c = APP_AUDIO_Q23 ? audio_q15(blk[2u * i + 1u]) : blk[2u * i + 1u];
+            emu_ring[2u * w] = (int16_t)(a > 32767 ? 32767 : a < -32767 ? -32767 : a);
+            emu_ring[2u * w + 1u] = (int16_t)(c > 32767 ? 32767 : c < -32767 ? -32767 : c);
         }
         emu_ring_w += HALF_FRAMES;
     }
@@ -228,7 +230,7 @@ uint8_t *EMU_EXPORT(emu_asyncify_data)(void)
     return emu_asy;
 }
 uint32_t EMU_EXPORT(emu_ms)(void) { return fm1_ms; }
-void EMU_EXPORT(emu_keys)(uint32_t mask) { fm1_in.notes = mask & 0x7FFFFFFu; }   /* the note keys held: bit 0 F3 .. 26 G5 */
+void EMU_EXPORT(emu_keys)(uint32_t mask) { fm1_in.notes = mask & 0x7FFFFFFu; KEY_STAMP(fm1_in.notes, fm1_ticks()); }   /* the note keys held: bit 0 F3 .. 26 G5 */
 /* a button (BTN_*): 1 pressed, 0 let go, 2 a tap (pressed and let go: tests/host.c's "btn"). Let go before the app saw
  * it pressed (both in one millisecond): a tap, so the press is not lost */
 void EMU_EXPORT(emu_button)(uint32_t id, uint32_t how)

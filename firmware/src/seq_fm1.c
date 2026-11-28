@@ -145,6 +145,15 @@ static uint8_t seq_rat_n[DRUM_NCH];             /* (its hits) */
 static int8_t seq_rat_ramp[DRUM_NCH];           /* (its RAMP: each hit's velocity) */
 static uint16_t seq_rat_at[DRUM_NCH], seq_rat_d[DRUM_NCH];   /* (840ths: up to two steps' worth) */
 static uint8_t seq_pos[DRUM_NCH], seq_nx_pos[DRUM_NCH];   /* the step each part is on, and its next (parts loop on their own lengths) */
+/* what was heard when (ISR; 2026-11-25, the user: REC by hand, the hit where it was heard): each block's step (a count
+ * of the steps played, a byte) and frac, the last SEQ_HB blocks; the step played and the one before it (each part's
+ * place, the pattern). seq_rec looks a hand's hit up there, 7 to 13 ms back from where the sequencer is (the sound's
+ * way out, the wait for the main loop) */
+#define SEQ_HB 64u                              /* (blocks: 1024 frames, 23 ms) */
+static uint8_t seq_hb_step[SEQ_HB], seq_hb_frac[SEQ_HB];
+static uint8_t seq_stepc;                       /* (steps played: seq_fire) */
+static uint8_t seq_cur_pos[DRUM_NCH], seq_prev_pos[DRUM_NCH], seq_cur_pat, seq_prev_pat, seq_cur_ok, seq_prev_ok;
+static uint32_t seq_run_fr;                     /* (the frame the run started on) */
 static volatile uint16_t seq_ev[32];            /* ISR -> main: the hits played, ch << 8 | vel */
 static volatile uint32_t seq_ev_t[32];          /* (when each is heard, TIMER4) */
 static volatile uint32_t seq_ev_w;
@@ -432,6 +441,13 @@ static void seq_fire(uint32_t st)
     const seq_pat_t *p = &seq_song.p[pat];
     seq_late_out();                             /* (before the next step's hits) */
     seq.step = (uint8_t)st;
+    memcpy(seq_prev_pos, seq_cur_pos, sizeof seq_prev_pos);   /* (what was heard: the step before, this one) */
+    seq_prev_pat = seq_cur_pat;
+    seq_prev_ok = seq_cur_ok;
+    memcpy(seq_cur_pos, seq_pos, sizeof seq_cur_pos);
+    seq_cur_pat = (uint8_t)pat;
+    seq_cur_ok = 1;
+    seq_stepc++;
     if (seq_ps_on) {                            /* (song REC: a pattern's start, its last quarter's mask) */
         uint32_t len = p->len ? p->len : 16u;
         if (!st) seq_ps_push(0x80000000u | (uint32_t)seq.list << 12 | (uint32_t)(seq.list_at & 63u) << 5 | pat);
@@ -547,13 +563,22 @@ static void seq_clk_out(uint32_t n)             /* n MIDI clocks out, due when t
     while (n--) { seq_co_t[seq_co_w % SEQ_NCO] = t; RING_PUBLISH(); seq_co_w++; }
 }
 
+static void seq_top(void);
 static void seq_rx(void)                        /* the clock and transport in since the last block: the filter */
 {
     while (ck_seen != rt_w) {
         uint32_t i = ck_seen++ % RT_N, b = rt_b[i];
         float a, d, e;
-        if (b == 0xFAu) { ck_d = ck_r + 1u; continue; }   /* START: the next clock is the downbeat */
-        if (b == 0xFBu) { ck_q = ck_r + 1u; continue; }   /* CONTINUE: on from the next clock */
+        if (b == 0xFAu) {                       /* START: the next clock is the downbeat. Following a clock, START,
+                                                 * CONTINUE and STOP act here, in the render they are first seen in and
+                                                 * in their order (2026-11-25: until then the main loop did, often a
+                                                 * render later) */
+            ck_d = ck_r + 1u;
+            if (seq.ext) { seq_top(); seq.restart = 1; seq.run = 1; }
+            continue;
+        }
+        if (b == 0xFBu) { ck_q = ck_r + 1u; if (seq.ext) seq.run = 1; continue; }   /* CONTINUE: on from the next clock */
+        if (b == 0xFCu) { if (seq.ext) seq.run = 0; continue; }
         if (b != 0xF8u) continue;
         a = (float)(int32_t)(aud_F - seq_fr) - (float)SEQ_HALF + (float)(int32_t)(rt_t[i] - aud_t) * SEQ_FPT;
         d = a - ck_a;                           /* (the gap since the last; e: against the filter's guess) */
@@ -592,6 +617,8 @@ static void seq_ext(uint32_t tps)               /* following the clock: the cloc
             seq_ticks = 0;
             seq_clkph = 0;
             memset(seq_pos, 0, sizeof seq_pos);
+            seq_cur_ok = 0;                     /* (no step before the downbeat) */
+            seq_run_fr = seq_fr;
             seq_fire(0);
         } else {
             seq_clk_n++;
@@ -649,6 +676,8 @@ static void seq_run(void)
         seq.clk_out++;                          /* the first clock is the downbeat */
         seq_clk_out(1);
         memset(seq_pos, 0, sizeof seq_pos);
+        seq_cur_ok = 0;                         /* (no step before the first) */
+        seq_run_fr = seq_fr;
         seq_fire(0);
         return;
     }
@@ -736,6 +765,8 @@ static void seq_block(void)                     /* DRUM_BLOCK_HOOK: every 16 fra
 {
     seq_rx();
     seq_run();
+    seq_hb_step[(seq_fr >> 4) % SEQ_HB] = seq_stepc;   /* (what this block is: seq_rec) */
+    seq_hb_frac[(seq_fr >> 4) % SEQ_HB] = seq.frac;
     if (seq.run) seq_micro_block();
     seq_br_block();
     seq_nr_block();
@@ -745,8 +776,9 @@ static void seq_block(void)                     /* DRUM_BLOCK_HOOK: every 16 fra
 }
 
 /* ---- the main loop side */
-static void seq_top(void)                       /* main: a chain back to its cued entry (its first, or a song's row
-                                                 * cued with SEL), where PLAY and a DAW's START begin it (not where it
+static void seq_top(void)                       /* main (a DAW's START: the ISR, seq_rx): a chain back to its cued
+                                                 * entry (its first, or a song's row cued with SEL), where PLAY and a
+                                                 * DAW's START begin it (not where it
                                                  * stopped: 2026-11-17, song mode step 2); stopped, that pattern is the
                                                  * one playing (its kit follows). CONTINUE goes on */
 {
@@ -785,26 +817,43 @@ static void seq_list_pub(uint32_t b, uint32_t n, uint32_t stop)   /* main: buffe
     RING_PUBLISH();                             /* (the slots written before the list says where they are) */
     seq.list = (uint16_t)(n | b << 8 | (stop ? SEQ_STOP : 0u) | m | seq_list_gen);
 }
-static void seq_list_set(const seq_slot_t *s, uint32_t n, uint32_t stop, uint32_t first)   /* main: a new list, from
-                                                 * slot first (an element's: PLAY starts there too; the pattern playing goes
-                                                 * on to its end; if it is that slot's, it counts as it); stop: it stops at
-                                                 * its end, else it loops */
+static void seq_list_put(const seq_slot_t *s, uint32_t n, uint32_t stop, uint32_t cue, uint32_t at, uint32_t el,
+                         uint32_t round, uint32_t next, uint32_t ended)   /* main: a new list with its place: PLAY's slot
+                                                 * cue, the slot at playing in element el, its round, the pattern asked
+                                                 * for next (an undone pick puts back the list it left, its place as it
+                                                 * was); ended: it had stopped at its end (a DAW's clock: still silent,
+                                                 * set before the list is) */
 {
     uint32_t b = (seq.list >> 8 & 1u) ^ 1u, i;
     if (n > SEQ_NSLOT) n = SEQ_NSLOT;
     seq.list = 0;                               /* (no list while its place is set, as the chain before) */
     seq_jump_off();
     seq_set_n++;
+    if (ended) seq_end_set = seq_set_n;
     if (!n) return;
     for (i = 0; i < n; i++) seq_list[b][i] = s[i];
     seq_list[b][0].pat |= SEQ_EL;
-    if (first >= n) first = 0;
-    seq.list_cue = (uint8_t)first;
-    seq.list_at = seq.list_el = (uint8_t)first;
-    seq.list_round = 0;
-    seq.next = (uint8_t)(s[first].pat & (SEQ_NPAT - 1u));
+    if (at >= n) at = el = round = 0;
+    i = at;
+    while (i && !(seq_list[b][i].pat & SEQ_EL)) i--;   /* (slot at's element: a song edited since moves it) */
+    if (i != el) { el = i; round = 0; }
+    if (cue >= n || !(seq_list[b][cue].pat & SEQ_EL)) cue = 0;   /* (PLAY: an element's first slot, as seq_list_keep) */
+    seq.list_cue = (uint8_t)cue;
+    seq.list_at = (uint8_t)at;
+    seq.list_el = (uint8_t)el;
+    seq.list_round = (uint8_t)round;
+    seq.next = (uint8_t)(next % SEQ_NPAT);
     if (!seq.run) seq.pat = seq.next;
     seq_list_pub(b, n, stop);
+}
+static void seq_list_set(const seq_slot_t *s, uint32_t n, uint32_t stop, uint32_t first)   /* main: a new list, from
+                                                 * slot first (an element's: PLAY starts there too; the pattern playing goes
+                                                 * on to its end; if it is that slot's, it counts as it); stop: it stops at
+                                                 * its end, else it loops */
+{
+    if (n > SEQ_NSLOT) n = SEQ_NSLOT;
+    if (first >= n) first = 0;
+    seq_list_put(s, n, stop, first, first, first, 0, n ? s[first].pat & (SEQ_NPAT - 1u) : seq.next, 0);
 }
 static void seq_list_keep(const seq_slot_t *s, uint32_t n, uint32_t stop)   /* main: the list edited while it plays: its
                                                  * place kept by slot (past its end: its top), published in one write */
@@ -826,17 +875,50 @@ static void seq_chain(const uint8_t *list, uint32_t n)   /* main: a chain made b
     seq_list_set(s, n, 0, 0);
 }
 
-static void seq_rec(uint32_t ch, uint32_t vel)
+static void seq_rec(uint32_t ch, uint32_t vel, uint32_t t)   /* main: a hit by hand made at t (TIMER4: its key's press),
+                                                 * recorded where the pattern was heard then (2026-11-25: until then
+                                                 * where the sequencer was when the main loop took it, 7 to 13 ms
+                                                 * later, as much as the sound takes to come out and more) */
 {
-    uint32_t st, pat = seq.pat, f = seq.frac;   /* (main: the frac the last render ended on, where this hit is made) */
+    uint32_t st, pat, f, g, skip;
     ch %= DRUM_NCH;
-    st = seq_pos[ch];
-    if (f >= 128u && !seq_nx_none) {            /* nearer the next step: that one (in the pattern after, a part's loop:
+    do {
+        int32_t rel;                            /* (the frame heard at t, from now: aud_F and aud_t as seq_due's) */
+        uint32_t back;
+        RING_PUBLISH();
+        g = *(volatile uint32_t *)&seq_fr;
+        rel = (int32_t)(aud_F - g) + (int32_t)((float)(int32_t)(t - aud_t) * SEQ_FPT) - (int32_t)(SEQ_HALF + SEQ_LA);
+        if (rel < -(int32_t)((SEQ_HB - 2u) * 16u)) rel = -(int32_t)((SEQ_HB - 2u) * 16u);   /* (older: the oldest) */
+        if ((int32_t)(g + (uint32_t)rel - seq_run_fr) < 0) rel = (int32_t)(seq_run_fr - g);   /* (before the run: its start) */
+        skip = 0;
+        if (rel >= -16) {                       /* (this block or later: where the sequencer is) */
+            f = seq.frac;
+            back = 0;
+        } else {
+            uint32_t i = ((g + (uint32_t)rel) >> 4) % SEQ_HB;
+            f = seq_hb_frac[i];
+            back = (uint8_t)(seq_stepc - seq_hb_step[i]);
+        }
+        if (back >= 2u || (back == 1u && !seq_prev_ok)) { back = seq_prev_ok ? 1u : 0u; f = 0; }   /* (further: its start) */
+        if (!back) {                            /* the step playing */
+            pat = seq.pat;
+            st = seq_pos[ch];
+            if (f >= 128u && !seq_nx_none) {    /* nearer the next step: that one (in the pattern after, a part's loop:
                                                  * seq_peek's), and it must not sound again; none after: on this one */
-        pat = seq_nx_pat;
-        st = seq_nx_pos[ch];
-        seq_skip[ch] = (uint8_t)(st + 1u);
-    }
+                pat = seq_nx_pat;
+                st = seq_nx_pos[ch];
+                skip = 1;
+            }
+        } else if (f >= 128u) {                 /* the step before, near its end: the step playing (already heard) */
+            pat = seq_cur_pat;
+            st = seq_cur_pos[ch];
+        } else {                                /* the step before */
+            pat = seq_prev_pat;
+            st = seq_prev_pos[ch];
+        }
+        RING_PUBLISH();
+    } while (g != *(volatile uint32_t *)&seq_fr);   /* (a render in between: again, on what it left) */
+    if (skip) seq_skip[ch] = (uint8_t)(st + 1u);
     seq_set(pat, ch, st, vel > 110u ? STEP_ACC : STEP_ON);
     SEQ_REC_MICRO(pat, ch, st, seq_frac_micro(f));
 }

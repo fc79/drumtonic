@@ -1,0 +1,17 @@
+# Drumtonic on the FM-1: the master filter glides (2026-11-26, the user heard its steps and clicks at OFF): its cutoff
+# moves to the knob's in ~15 ms; from OFF it comes in open (LP at 20 kHz: floct 1428) and closes to the knob; to OFF it
+# opens up, then fades out (fltm 0). FILTER on LIVE's knob 4 (encoder 5): 64 OFF, L1..L64 under, H1..H63 over; a stop
+# of 350 ms at OFF. PLAY: the filter works while sound goes through it.
+50 btn 8
+60 expect 0 fltm
+100 btn 12
+500 enc 5 -1
+520 expect 1 fltm
+520 expect 1 fltin 1414 1427
+# 20 ms after: on its way (1428 -> 1413); L63 asked: 20 kHz x 2^(-10/64), log2 14.13: there after the glide
+700 expect 1 fltin 1400 1415
+800 enc 5 1
+1000 expect 0 fltm
+1500 enc 5 1
+1520 expect 2 fltm
+1700 end

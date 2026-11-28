@@ -639,6 +639,7 @@ static void platform_poll(void)                 /* one call = one millisecond */
             host_enc[script[step].enc % HOST_NENC] += script[step].encn, host_enc_pos[script[step].enc % HOST_NENC] += script[step].encn;
         else
             fm1_in.notes = script[step].keys;
+            KEY_STAMP(fm1_in.notes, fm1_ticks());
         step++;
     }
     owed += FS;                                 /* the frames this millisecond is worth, in blocks as the ISR renders */
@@ -666,7 +667,7 @@ static void platform_poll(void)                 /* one call = one millisecond */
 #endif
         wav = realloc(wav, (wav_n + HALF_FRAMES) * 4u);
         for (i = 0; i < 2u * HALF_FRAMES; i++) {
-            int32_t v = blk[i];                 /* (USB audio at the MASTER knob all the way up) */
+            int32_t v = APP_AUDIO_Q23 ? audio_q15(blk[i]) : blk[i];   /* (USB audio at the MASTER knob all the way up) */
             wav[2u * wav_n + i] = (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
         }
         wav_n += HALF_FRAMES;

@@ -4,7 +4,8 @@
  * COMP
  * (ui_fm1.c). The order is the sound's stored layout: RETURNs, COMP and MAKEUP stay in it, unused. The reverb's TYPE,
  * PRE DLY, SIZE, MOD and WIDTH came in 2026-11 after them: a kit saved before has 0 there, which is the reverb as it was
- * (CLASSIC, no predelay, no modulation); SIZE and WIDTH are kept as max - value for that (fx_get, fx_set). */
+ * (CLASSIC, no predelay, no modulation); SIZE and WIDTH are kept as max - value for that (fx_get, fx_set). GAIN came
+ * 2026-11-26: kept turned by 48, so a kit saved before (0 there) is at 0 dB. */
 #pragma once
 #include <stdint.h>
 
@@ -17,6 +18,8 @@ enum {
     FX_M_MAKEUP, FX_M_MIX, FX_M_RESO, FX_M_LIMIT,            /* MORE 2 */
     FX_RV_TYPE, FX_RV_PRE, FX_RV_SIZE, FX_RV_MOD, FX_RV_WIDTH,   /* the reverb's (TYPE: ALGORITHM on REVERB and REVERB 2) */
     FX_DL_REV,                                               /* DELAY 2: the delay into the reverb, % (0: as before) */
+    FX_M_GAIN,                                               /* MASTER: the gain into the limiter, half dB from -24 (48: 0 dB) */
+    FX_DL_BITS,                                              /* DELAY 2: the echo's bits, 0 OFF, then 12 .. 1 (13 - v) */
     FX_NP
 };
 #define FX_NP1 23u                              /* the effects before TYPE (kitx's layout of 8 channels: x_from8) */
@@ -45,17 +48,21 @@ static const fx_param_t FX_P[FX_NP] = {
     [FX_RV_TYPE] = {"TYPE", RV_NTYPE - 1, 0, FX_RVT_N}, [FX_RV_PRE] = {"PRE DLY", 100, 0, 0},   /* ms */
     [FX_RV_SIZE] = {"SIZE", 90, 90, 0},      [FX_RV_MOD] = {"MOD", 100, 0, 0},   /* SIZE 10 .. 100 %, MOD % */
     [FX_RV_WIDTH] = {"WIDTH", 100, 100, 0},   [FX_DL_REV] = {"TO REV", 100, 0, 0},                                       /* % */
+    [FX_M_GAIN] = {"GAIN dB", 72, 48, 0},   [FX_DL_BITS] = {"BITS", 12, 0, 0},   /* (OFF, 12 .. 1 bits: 2026-11-26) */       /* -24 .. +12 dB, 0.5 dB a click (the user, 2026-11-26) */
 };
+#define FX_GAIN0 48u                            /* GAIN's 0 dB */
 static uint32_t fx_inv(uint32_t p) { return p == FX_RV_SIZE || p == FX_RV_WIDTH; }   /* kept as max - value */
 static uint32_t fx_get(const uint8_t *fx, uint32_t p)   /* fx: a kitx's effects (kitx + X_FX) */
 {
     uint32_t v = fx[p], m = FX_P[p].max;
     v = v > m ? m : v;
+    if (p == FX_M_GAIN) return (v + FX_GAIN0) % (m + 1u);   /* (stored 0: 0 dB) */
     return fx_inv(p) ? m - v : v;
 }
 static void fx_set(uint8_t *fx, uint32_t p, uint32_t v)
 {
     uint32_t m = FX_P[p].max;
     v = v > m ? m : v;
+    if (p == FX_M_GAIN) v = (v + m + 1u - FX_GAIN0) % (m + 1u);
     fx[p] = (uint8_t)(fx_inv(p) ? m - v : v);
 }

@@ -50,8 +50,9 @@ controller.
   5 to 95 %, FILL, NOT FILL, or a cycle from 1:2 to 8:8), **micro timing** (up to 23/24 of a step early or late)
   or a **ratchet** (2, 3 or 4 hits in the step).
 - **Knob motion**: press REC and turn a knob while it plays. The movement is recorded and plays back on every loop.
-- **8 LFOs per pattern**: hold LFO and turn any knob. Each LFO is synced to the bars (1/32 to 16 bars) or free
-  (0.05 to 20 Hz), with a triangle, saw, square or sample & hold shape.
+- **8 LFOs per pattern**: hold LFO and turn any knob. Each LFO is synced to the bars (1/32 to 16 bars), started
+  again by every hit of its channel (TRIG) or free (0.05 to 20 Hz), with a triangle, saw, square or sample & hold
+  shape.
 - **Live recording**: hits you play on the keys or over MIDI land on the nearest step. Set REC to FREE in SETTINGS
   and each hit also keeps how early or late you played it, as that step's micro timing.
 - **QUANT**, per pattern and channel: from 0 % (as you played it) to 100 % (on the grid), heard at once and undone
@@ -86,11 +87,13 @@ controller.
 - **Reverb** and **delay** that every channel sends to. The reverb has five types (CLASSIC, PLATE, HALL, ROOM,
   GATED), a predelay up to 100 ms, size, modulation and stereo width. The delay time is a note value, and its TAPE
   control goes from clean to wow, flutter and saturation. It can also run ping-pong, and send its echoes on into
-  the reverb (TO REV, in %). Each has a high-pass on its
-  input, shown in Hz.
+  the reverb (TO REV, in %), and its echo can be crushed down to 1 bit (BITS). Each has a high-pass on its input,
+  shown in Hz.
 - **Master**: drive, a 24 dB/octave low- and high-pass filter with resonance, and a **compressor**. The compressor
   has threshold, ratio, attack and release in ms, a sidechain high-pass so the kick drives it less, and dry/wet
-  for parallel compression. A transparent look-ahead limiter sits at the end.
+  for parallel compression, then a gain into a transparent look-ahead limiter at the end.
+- **Meters**: every channel's level on MIX and LIVE, and the mix going into the compressor and the limiter, with
+  the limiter's cut.
 
 <p align="center">
 <img src="docs/screens/reverb.png" width="240" alt="REVERB: decay, predelay, size, tone, the type CLASSIC on ALGORITHM">
@@ -103,7 +106,7 @@ controller.
 - **The screen is made to be read from a distance.** The 4 knobs are along the top, level with the real ones. The
   page is in the middle, and a band along the bottom has the channel's colour (red while recording). A knob you turn
   shows its value large.
-- **Hold any button** for a quarter of a second to see what it does on that page.
+- **Hold any button** for 0.4 s to see what it does on that page.
 - **Before anything is lost it asks**, in large letters: HOME says no, SEL says yes, in the order they sit on the
   panel.
 - **The knobs accelerate**: turn slowly for single steps, quickly to sweep the whole range.
@@ -116,7 +119,8 @@ controller.
 
 - **MIDI over USB**: notes 36-45 in (any channel) and out (channel 10), and MIDI clock, start and stop out. Notes
   also come in on the TRS MIDI jack.
-- **USB audio**: the computer sees the FM-1 as an audio input and records exactly what it plays.
+- **USB audio**: the computer sees the FM-1 as an audio input and records exactly what it plays, at full level
+  (MASTER sets only the jack).
 - **Two cores at 320 MHz**: the sound engine uses both of the chip's cores.
 
 ## Install
@@ -137,7 +141,7 @@ installed on the computer.
 
 ```sh
 python3 tools/fm1_install.py --info                            # what the FM-1 runs now
-python3 tools/fm1_install.py drumtonic-0.9.7.fwsc --yes          # the install
+python3 tools/fm1_install.py drumtonic-0.9.8.fwsc --yes          # the install
 ```
 
 The FM-1 then reports itself as `FM-1_987`, and the start-up screen shows the version.
@@ -164,9 +168,9 @@ tools/get_toolchain.sh                      # JieLi's clang for the chip, to ~/.
 git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
     https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
 ./build.sh                                  # -> build/drumtonic.fwsc
-./build.sh --board fm1 --release 0.9.7        # -> build/drumtonic-0.9.7.fwsc, "0.9.7" on the screen
-web/emu/build.sh 0.9.7                        # the Try tab's emulator (Docker) -> build/emu/drumtonic-emu.wasm
-python3 tools/make_installer.py build/drumtonic-0.9.7.fwsc -o drumtonic-0.9.7-installer.html
+./build.sh --board fm1 --release 0.9.8        # -> build/drumtonic-0.9.8.fwsc, "0.9.8" on the screen
+web/emu/build.sh 0.9.8                        # the Try tab's emulator (Docker) -> build/emu/drumtonic-emu.wasm
+python3 tools/make_installer.py build/drumtonic-0.9.8.fwsc -o drumtonic-0.9.8-installer.html
 ```
 
 The last line writes the browser installer as a single HTML file with the package and the emulator inside. It
@@ -177,7 +181,7 @@ Without the instrument, the firmware also runs on a computer:
 
 ```sh
 tests/run_host.sh tests/scripts/drumtonic_fm1_tour.txt    # every page: screens as PNG, the sound as WAV (build/host/)
-tools/docs_screens.sh 0.9.7                                  # the screenshots on this page
+tools/docs_screens.sh 0.9.8                                  # the screenshots on this page
 tools/emu.sh                                               # this checkout's firmware in the browser's emulator
 ./build.sh && sh tests/run_tests.sh                        # the whole test suite
 ```

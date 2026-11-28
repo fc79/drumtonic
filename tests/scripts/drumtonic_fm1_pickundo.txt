@@ -1,0 +1,151 @@
+# Drumtonic on the FM-1: a pattern picked is undone (2026-11-27). HOME + OCT- goes to the newer of the two memories,
+# the edits' and the picks': an edit then a pick, OCT- puts the pattern back, OCT- again the edit; OCT+ redoes them the
+# other way round. A pick then an edit: the edit first. A pick waiting to start (>P2) is taken back at once; one
+# already playing: its pattern ends, then the one before. A chain comes back whole. The one playing picked again is
+# no step. pundo: 1 OCT- has a pick to go to, 2 OCT+. buttons: 0 OCT- 1 OCT+ 8 HOME 11 STEPS 12 PLAY;
+# white 1 = 0x1, 2 = 0x4, 3 = 0x10 (on STEPS: steps 0, 1, 2 of channel 0)
+# (a first press only closes the opening)
+50 btn 8
+100 expect 0 view
+# an edit: P1, channel 0, step 1
+200 btn 11
+300 keys 0x4
+350 keys 0
+360 expect 1 step 0 0 1
+370 expect 1 undo
+400 btn 8
+410 expect 0 view
+# P2 picked, stopped: at once
+500 keys 0x4
+550 keys 0
+560 expect 1 pat
+570 expect 1 setpat
+580 expect 1 pundo
+# OCT-: the pick first (P1), the edit kept
+700 btndown 8
+750 btn 0
+800 btnup 8
+810 expect 0 pat
+820 expect 0 setpat
+830 expect 1 step 0 0 1
+840 expect 2 pundo
+# OCT- again: the edit
+900 btndown 8
+950 btn 0
+1000 btnup 8
+1010 expect 0 step 0 0 1
+1020 expect 0 pat
+# OCT+: the edit first, then the pick
+1100 btndown 8
+1150 btn 1
+1200 btnup 8
+1210 expect 1 step 0 0 1
+1220 expect 0 pat
+1300 btndown 8
+1350 btn 1
+1400 btnup 8
+1410 expect 1 pat
+1420 expect 1 pundo
+# P2 picked again (it plays): no step; OCT- still goes back to P1
+1500 keys 0x4
+1550 keys 0
+1600 btndown 8
+1650 btn 0
+1700 btnup 8
+1710 expect 0 pat
+# a pick then an edit: OCT- the edit, then the pick. P3 picked, then its step 2
+1800 keys 0x10
+1850 keys 0
+1860 expect 2 pat
+1900 btn 11
+2000 keys 0x10
+2050 keys 0
+2060 expect 1 step 2 0 2
+2100 btn 8
+2200 btndown 8
+2250 btn 0
+2300 btnup 8
+2310 expect 0 step 2 0 2
+2320 expect 2 pat
+2400 btndown 8
+2450 btn 0
+2500 btnup 8
+2510 expect 0 pat
+# playing (P1, 2 s a pattern from 3000): P2 picked waits; OCT- takes it back at once, P1 goes on
+3000 btn 12
+3500 keys 0x4
+3550 keys 0
+3560 expect 1 next
+3570 expect 0 pat
+3700 btndown 8
+3750 btn 0
+3800 btnup 8
+3810 expect 0 next
+5100 expect 0 pat
+# P2 picked, playing from 7000; OCT- at 7200: P1 asked for, after P2's end
+5500 keys 0x4
+5550 keys 0
+7100 expect 1 pat
+7200 btndown 8
+7250 btn 0
+7300 btnup 8
+7310 expect 0 next
+7320 expect 1 pat
+9100 expect 0 pat
+# a chain P2 P3 (white 2 held, white 3 tapped) after P1: OCT- puts P1 back alone, OCT+ the chain
+9500 keys 0x4
+9550 keys 0x14
+9600 keys 0x4
+9650 keys 0
+9660 expect 2 chain
+9700 btndown 8
+9750 btn 0
+9800 btnup 8
+9810 expect 0 chain
+9820 expect 0 next
+9900 btndown 8
+9950 btn 1
+10000 btnup 8
+10010 expect 2 chain
+10020 expect 1 next
+# a song left by a pick comes back with its row and round. Song 1: P1 x2, P3 x2; SEL (3) on SONG cues it, PLAY at 12000
+10500 btn 12
+10600 song 1 1x2 3x2
+10700 btn 8
+10710 expect 7 view
+10800 btn 3
+10810 expect 1 songon
+12000 btn 12
+# P1's second round (14000-16000): HOME + white 2 picks P2 (waiting, the song left); OCT- puts the song back, round 1
+14500 btndown 8
+14550 keys 0x4
+14600 keys 0
+14650 btnup 8
+14660 expect 1 next
+14670 expect 0 songon
+14800 btndown 8
+14850 btn 0
+14900 btnup 8
+14910 expect 1 songon
+14920 expect 0 next
+14930 expect 1 round
+16100 expect 2 pat
+16110 expect 2 row
+# P3's first round (16000-18000): P2 picked, playing at 18000; OCT- at 18500: the song again, P3 at its first round
+16500 btndown 8
+16550 keys 0x4
+16600 keys 0
+16650 btnup 8
+18100 expect 1 pat
+18110 expect 0 songon
+18500 btndown 8
+18550 btn 0
+18600 btnup 8
+18610 expect 1 songon
+18620 expect 1 pat
+20100 expect 2 pat
+20110 expect 0 round
+22100 expect 2 pat
+22110 expect 1 round
+24100 expect 0 pat
+24500 end

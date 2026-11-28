@@ -1,0 +1,28 @@
+# Drumtonic on the FM-1: BITS on DELAY 2's knob 4 (2026-11-26, asked by the user): the delay's echo on fewer bits as
+# it leaves the delay (each repeat crushed once, TO REV takes it as heard). fx 30: 0 OFF (an old kit's), then 1..12 =
+# 12..1 bits, one a click, turning right fewer; crush: 2^(bits-1), 0 off.
+# buttons: 2 FX (the 4th press DELAY 2) 8 HOME; encoder 5: knob 4
+50 btn 8
+60 expect 0 fx 30
+60 expect 0 crush
+200 btn 2
+250 btn 2
+300 btn 2
+350 btn 2
+400 enc 5 1
+410 expect 1 fx 30
+410 expect 2048 crush
+500 enc 5 1
+600 enc 5 1
+700 enc 5 1
+710 expect 4 fx 30
+710 expect 256 crush
+800 shot
+900 enc 5 20
+910 expect 12 fx 30
+910 expect 1 crush
+1000 shot
+1100 enc 5 -20
+1110 expect 0 fx 30
+1110 expect 0 crush
+1200 end
