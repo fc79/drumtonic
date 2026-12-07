@@ -4,6 +4,9 @@ Drumtonic turns the M-Vave FM-1 into a drum machine with 10 synthesized channels
 32 patterns of up to 64 steps, 16 kits, a reverb with five types, a delay and a master. The sound engine is described in
 [DRUMS.md](DRUMS.md).
 
+The knobs and gestures on an A4: the cheat sheet, [white to print](cheatsheet/drumtonic-cheatsheet-light.pdf) or
+[black for a screen](cheatsheet/drumtonic-cheatsheet-dark.pdf).
+
 ## The screen
 
 <p align="center">

@@ -161,6 +161,10 @@ it. Drumtonic does not read other firmwares' projects, kits or samples: it start
 
 The whole manual (every page, button and gesture): **[docs/DRUMTONIC.md](docs/DRUMTONIC.md)**.
 
+The cheat sheet, an A4 to keep beside the FM-1 (print it on both sides, flipped on the short edge):
+**[white, to print](docs/cheatsheet/drumtonic-cheatsheet-light.pdf)** or
+**[black, for a screen](docs/cheatsheet/drumtonic-cheatsheet-dark.pdf)**.
+
 ## Build
 
 Linux on x86-64, or macOS or Windows with Docker (Podman works as `docker`). You need Python 3 with Pillow,
@@ -185,6 +189,7 @@ Without the instrument, the firmware also runs on a computer:
 ```sh
 tests/run_host.sh tests/scripts/drumtonic_fm1_tour.txt    # every page: screens as PNG, the sound as WAV (build/host/)
 tools/docs_screens.sh 0.9.10                                  # the screenshots on this page
+tools/cheatsheet.sh 0.9.10                                   # the cheat sheet's PDFs (Google Chrome)
 tools/emu.sh                                               # this checkout's firmware in the browser's emulator
 ./build.sh && sh tests/run_tests.sh                        # the whole test suite
 ```

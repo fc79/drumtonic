@@ -135,7 +135,7 @@ function emuPanelSvg() {
     });
     for (let i = 0; i < 16; i++) {
         const x = 70 + 57.6 * i;
-        P.push(`<g class="ctl keyg" id="kw-${i}" data-name="White key ${i + 1}" data-help="STEPS: step ${i + 1}. LIVE: pattern ${i + 1}.${i < 8 ? ` MIX: kit ${i + 1}.` : ""}" tabindex="0" role="button" aria-label="White key ${i + 1}">` +
+        P.push(`<g class="ctl keyg" id="kw-${i}" data-name="White key ${i + 1}" data-help="STEPS: step ${i + 1}. LIVE: pattern ${i + 1}. MIX: kit ${i + 1}." tabindex="0" role="button" aria-label="White key ${i + 1}">` +
             `<rect class="key" x="${x - 23}" y="452" width="46" height="100" rx="20"/><rect class="led" x="${x - 2.5}" y="466" width="5" height="52" rx="2.5"/></g>`, cap(x, 527, ""));
     }
     return `<svg viewBox="0 0 1000 600" role="group" aria-label="The FM-1 panel">${P.join("")}</svg>`;
