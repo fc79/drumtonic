@@ -48,7 +48,7 @@ controller.
 - **Rate and swing**: 1/16, 1/16T, 1/32 or 1/8T, and swing from 50 to 75 %.
 - **Hold a step and turn a knob**. That step gets a **p-lock** of that sound value, a **condition** (a chance from
   5 to 95 %, FILL, NOT FILL, or a cycle from 1:2 to 8:8), **micro timing** (up to 23/24 of a step early or late)
-  or a **ratchet** (2, 3 or 4 hits in the step).
+  or a **ratchet** (2 to 8 hits in the step, with RAMP to make each hit louder or softer than the one before).
 - **Knob motion**: press REC and turn a knob while it plays. The movement is recorded and plays back on every loop.
 - **8 LFOs per pattern**: hold LFO and turn any knob. Each LFO is synced to the bars (1/32 to 16 bars), started
   again by every hit of its channel (TRIG) or free (0.05 to 20 Hz), with a triangle, saw, square or sample & hold
@@ -56,19 +56,20 @@ controller.
 - **Live recording**: hits you play on the keys or over MIDI land on the nearest step. Set REC to FREE in SETTINGS
   and each hit also keeps how early or late you played it, as that step's micro timing.
 - **QUANT**, per pattern and channel: from 0 % (as you played it) to 100 % (on the grid), heard at once and undone
-  just as easily. SAVE makes it final.
-- **Chains**: hold a pattern key and tap others to play them in that order. The next pattern always starts at the
-  end of the bar.
+  just as easily. The steps keep the timing you played, after a SAVE too.
+- **Chains**: hold a pattern key and tap others to play them in that order. The next pattern starts when the one
+  playing ends.
 - **Where the pattern is**: on LIVE a bar across the screen fills up with the pattern, cut every 4 steps. It turns
   white while the next pattern waits.
 - **Songs**: 8 songs on HOME's second page, each a list of rows (a pattern or a chain, played 1-64 times, with its
   own mutes), looping or stopping at the end, with its own tempo. Write them with the pattern keys, or press REC and
   play: the song writes itself.
 - **Each pattern has its own kit**, effects included, and it loads as the pattern starts.
-- **Mute, solo, FILL, copy, paste, clear**, and **undo and redo** of the last change.
+- **Mute, solo, FILL, copy, paste, clear**, and **undo and redo** of the last change or the last
+  pattern picked.
 
 <p align="center">
-<img src="docs/screens/step-held.png" width="240" alt="A step held: its condition, 95 %, and its micro timing, +6/24">
+<img src="docs/screens/step-held.png" width="240" alt="A step held: its condition, 95 %, its micro timing, +6/24, a ratchet of 3 hits and its RAMP, -50 %">
 <img src="docs/screens/live-next.png" width="240" alt="LIVE: the next pattern waiting, the bar of where the pattern is, white up to the change">
 <img src="docs/screens/lfo.png" width="240" alt="LFO: the pattern's 8 LFOs, one on the open hat's modulation">
 </p>
@@ -119,6 +120,8 @@ controller.
 
 - **MIDI over USB**: notes 36-45 in (any channel) and out (channel 10), and MIDI clock, start and stop out. Notes
   also come in on the TRS MIDI jack.
+- **In time with your DAW**: set CLOCK to EXT in SETTINGS and the FM-1 starts, stops and keeps time with the DAW's
+  MIDI clock, swing and delay included.
 - **USB audio**: the computer sees the FM-1 as an audio input and records exactly what it plays, at full level
   (MASTER sets only the jack).
 - **Two cores at 320 MHz**: the sound engine uses both of the chip's cores.
