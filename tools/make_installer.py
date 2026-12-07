@@ -40,7 +40,7 @@ def version(package):
     """the commit, and a release's number first when the package is one (build/drumtonic-0.1.fwsc)"""
     v = git("log", "-1", "--format=%h", "--", "firmware/") or "dev"
     v += "+changes" if git("status", "--porcelain", "--", "firmware/") else ""
-    m = re.fullmatch(r"drumtonic-(\d\.\d(?:\.\d)?(?:-[A-Za-z0-9]+)?)\.fwsc", Path(package).name)
+    m = re.fullmatch(r"drumtonic-(\d\.\d(?:\.\d+)?(?:-[A-Za-z0-9]+)?)\.fwsc", Path(package).name)
     return f"{m[1]} ({v})" if m else v
 
 

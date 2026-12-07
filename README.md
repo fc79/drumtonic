@@ -71,7 +71,7 @@ controller.
 <p align="center">
 <img src="docs/screens/step-held.png" width="240" alt="A step held: its condition, 95 %, its micro timing, +6/24, a ratchet of 3 hits and its RAMP, -50 %">
 <img src="docs/screens/live-next.png" width="240" alt="LIVE: the next pattern waiting, the bar of where the pattern is, white up to the change">
-<img src="docs/screens/lfo.png" width="240" alt="LFO: the pattern's 8 LFOs, one on the open hat's modulation">
+<img src="docs/screens/lfo.png" width="240" alt="LFO: the pattern's 8 LFOs, one on the bass drum's modulation">
 </p>
 
 ### Performance
@@ -144,7 +144,7 @@ installed on the computer.
 
 ```sh
 python3 tools/fm1_install.py --info                            # what the FM-1 runs now
-python3 tools/fm1_install.py drumtonic-0.9.9.fwsc --yes          # the install
+python3 tools/fm1_install.py drumtonic-0.9.10.fwsc --yes          # the install
 ```
 
 The FM-1 then reports itself as `FM-1_987`, and the start-up screen shows the version.
@@ -171,9 +171,9 @@ tools/get_toolchain.sh                      # JieLi's clang for the chip, to ~/.
 git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
     https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
 ./build.sh                                  # -> build/drumtonic.fwsc
-./build.sh --board fm1 --release 0.9.9        # -> build/drumtonic-0.9.9.fwsc, "0.9.9" on the screen
-web/emu/build.sh 0.9.9                        # the Try tab's emulator (Docker) -> build/emu/drumtonic-emu.wasm
-python3 tools/make_installer.py build/drumtonic-0.9.9.fwsc -o drumtonic-0.9.9-installer.html
+./build.sh --board fm1 --release 0.9.10        # -> build/drumtonic-0.9.10.fwsc, "0.9.10" on the screen
+web/emu/build.sh 0.9.10                        # the Try tab's emulator (Docker) -> build/emu/drumtonic-emu.wasm
+python3 tools/make_installer.py build/drumtonic-0.9.10.fwsc -o drumtonic-0.9.10-installer.html
 ```
 
 The last line writes the browser installer as a single HTML file with the package and the emulator inside. It
@@ -184,7 +184,7 @@ Without the instrument, the firmware also runs on a computer:
 
 ```sh
 tests/run_host.sh tests/scripts/drumtonic_fm1_tour.txt    # every page: screens as PNG, the sound as WAV (build/host/)
-tools/docs_screens.sh 0.9.9                                  # the screenshots on this page
+tools/docs_screens.sh 0.9.10                                  # the screenshots on this page
 tools/emu.sh                                               # this checkout's firmware in the browser's emulator
 ./build.sh && sh tests/run_tests.sh                        # the whole test suite
 ```

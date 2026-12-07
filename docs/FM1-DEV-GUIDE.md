@@ -666,6 +666,7 @@ fails before it reaches the guard**; that is what the mask ROM is for. **[code]*
 | --- | --- | --- | --- |
 | The sound distorts or drops while saving | A sector erase holds interrupts off for about 50 ms; two erases, 100 ms | Erase and program in slices (section 9.2), or save only when silent | **[unit]** |
 | A chord or a fast controller stream stumbles during a redraw | The main loop waits for the screen | `LCD_IDLE`: read MIDI and keys while the screen's DMA runs | **[code]** |
+| Following an external clock, the beat stumbles while saving | The clock waits in a full MIDI ring until the save ends | Take the clock in the interrupt, serve MIDI between slices (section 9.2) | **[unit]** |
 | Button LEDs flicker | The app cleared every LED and set them again each loop; the scan, in the interrupt, caught them dark | Compute the whole picture, then write only the LEDs that changed | **[unit]** |
 | Everything stops for a moment, LEDs included | A save made by itself (an automatic save) | No automatic saves: only an explicit SAVE writes | **[unit]** |
 
@@ -695,6 +696,21 @@ flash reads again, XIP comes back), let the interrupts run, resume. Drumtonic sa
 
 - On the UC25HQ80, erase suspend is untested. If the part ignores the suspend, a slice simply lasts until the erase
   ends: a stall of about 50 ms, not a failure. **[code]**
+
+The sound goes on, but USB and MIDI need more than the slices. Following a DAW's clock over USB, Drumtonic stumbled at
+every save until all of this was in (2026-12-07; heard on the unit, the causes found by reading the code):
+
+- **Serve USB and the TRS jack as soon as the interrupts are back.** The 10 kHz tick gets through only about once a
+  slice (~0.5 ms), so a poll every fifth tick comes every ~2.5 ms, and USB audio needs one every millisecond. A tick
+  that comes 250 us late or more now polls both at once. **[code]** **[inferred]**
+- **Program 128 bytes at a time, not a page of 256.** The bytes go out with the interrupts off before the slice's
+  400 us start. The save gets a little longer. **[code]**
+- **Keep clock, START, CONTINUE and STOP out of the ring the main loop reads.** The main loop is inside the save: the
+  ring fills (under a second of clock at 120 BPM), USB is then refused (NAK), and the clocks arrive all together at
+  the end. Take them in the interrupt. **[code]** **[unit]**
+- **Read MIDI in and send MIDI out between slices** (`FL_IDLE` in `fm1_flash.h`, a short function of your own), so
+  notes and the clock out stay on time. It must not start another save. **[code]**
+- **Slice the save when stopped too, if you follow an external clock.** It may start at any moment. **[code]**
 
 ### 9.3 Wear
 
@@ -804,8 +820,9 @@ So the last test is always the instrument, with a backup taken first.
 | 18 | The crash screen showed a wrong uptime | The 24 MHz counter wraps every 179 s | Use the millisecond counter for long times (3.6) |
 | 19 | A knob's acceleration almost never triggered | Fixed thresholds per loop pass | Measure speed over time (10) |
 | 20 | Screen text was cut off on the unit | Layout judged from computer screenshots | Photograph the real screen (10) |
+| 21 | A sequencer following a DAW over USB stumbled at every save | The MIDI ring filled during the save, and USB was refused until its end | Clock in the interrupt, MIDI served between slices (9.2) |
 
-Sources: 1-5, 7, 12, 15, 17, 19, 20 **[unit]**; 6, 8 **[host]**; 9-11, 13-14, 18 **[community]** and **[code]**;
+Sources: 1-5, 7, 12, 15, 17, 19-21 **[unit]**; 6, 8 **[host]**; 9-11, 13-14, 18 **[community]** and **[code]**;
 16 **[unit]**.
 
 ---

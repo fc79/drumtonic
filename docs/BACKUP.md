@@ -57,7 +57,8 @@ This is how it was done on an FM-1 (stock FM-1_015), from a Mac, **without writi
 3. **Power-cycle** the FM-1: what ran before comes back. Keep the dump in two places.
 
 The unit read here: chip key 0x980F, flash id **0x856014**. Used: 0x00000-0x93FFF (the app), 0xE9000-0xF1FFF and 0xFA000-0xFBFFF
-(stock data); Drumtonic's store (settings 0xFC000, kit and patterns 0xF4000-0xF5FFF) was empty. Keep the whole dump
+(stock data); Drumtonic's store (settings and songs 0xFC000, kits 1-8 and patterns 0xF4000-0xF9FFF, kits 9-16
+0x9F000) was empty. Keep the whole dump
 all the same: the FM-1's store is shared by the firmwares of its family, and other units may differ. Drumtonic's
 sound library keeps the user's sounds at 0x97000 and 0x9B000, empty under the stock firmware (the stock data at
 0xFA000-0xFBFFF is left alone).

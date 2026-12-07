@@ -36,7 +36,7 @@ The velocity's gain is (velocity / 127)^(2 VEL / 127): for a given velocity each
 dB (VEL 0: every velocity alike; VEL 127: a square law, velocity 45 plays 18 dB under 127, velocity 1 84 dB; VEL 100: 14 dB and 66 dB).
 It sets the loudness after the distortion, weighed between the two VEL knobs by the mix, and the
 osc/noise balance before it, so a distorted sound still plays softer when hit softer. The factory kits have VEL 100.
-The sum goes through the effects and the master: [DRUMTONIC.md](DRUMTONIC.md#fx-reverb-delay-delay-2-master-comp).
+The sum goes through the effects and the master: [DRUMTONIC.md](DRUMTONIC.md#fx-reverb-reverb-2-delay-delay-2-master-comp).
 
 ## On a computer
 
