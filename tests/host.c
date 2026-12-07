@@ -248,8 +248,8 @@ static int host_xarg[4096][5], host_xn, host_fails;
 
 /* the script: at t ms, keys down (bit k = key k, 0 = F3), a button edge, a MIDI message. A script file (the second
  * argument) replaces it, a line each: "T keys MASK" (hex or decimal), "T btn ID", "T midi ST D1 D2" (USB),
- * "T trs ST D1 D2" (the TRS jack), "T clock BPM N" (N MIDI clocks at BPM over USB, from T on), "T enc ID N" (encoder
- * ID turned N detents, + = clockwise), "T btndown ID" / "T btnup ID" (a button held, let go), "T end" */
+ * "T trs ST D1 D2" (the TRS jack), "T clock BPM N" (N MIDI clocks at BPM over USB, from T on; tclock: the
+ * TRS jack), "T enc ID N" (encoder ID turned N detents, + = clockwise), "T btndown ID" / "T btnup ID" (a button held, let go), "T end" */
 typedef struct { uint32_t t, keys; int btn; uint8_t st, d1, d2; int8_t enc, encn; uint8_t smk, sa; uint16_t sb; uint8_t src; } host_ev_t;
 /* SMK-37 builds (BOARD_SMK37) also: "T vel V" (the velocity of the keys pressed from now), "T pad P V" (hardware pad
  * P hit at velocity V, V 0 = let go), "T fader F V" (0..127), "T wheel W RAW" (0 pitch, 1 mod; raw ADC 0..1023),
@@ -325,11 +325,11 @@ static void read_script(const char *path)
         else if (!strcmp(what, "midi") || !strcmp(what, "trs")) {
             sscanf(line, "%*u %*s %i %u %u", (int *)&a, &b, &c);
             e.st = (uint8_t)a; e.d1 = (uint8_t)b; e.d2 = (uint8_t)c; e.src = what[0] == 't' ? 2 : 1;
-        } else if (!strcmp(what, "clock")) {    /* 24 a quarter: one every 2500 / BPM ms */
+        } else if (!strcmp(what, "clock") || !strcmp(what, "tclock")) {   /* 24 a quarter: one every 2500 / BPM ms (tclock: TRS) */
             uint32_t k;
             sscanf(line, "%*u %*s %u %u", &bpm, &nclk);
             for (k = 0; k < nclk && n < 65536u && bpm; k++) {
-                host_ev_t c0 = {e.t + k * 2500u / bpm, 0, -1, 0xF8, 0, 0, -1, 0, 0, 0, 0, 1};
+                host_ev_t c0 = {e.t + k * 2500u / bpm, 0, -1, 0xF8, 0, 0, -1, 0, 0, 0, 0, what[0] == 't' ? 2 : 1};
                 ev[n++] = c0;
             }
             continue;
@@ -624,7 +624,7 @@ static void platform_poll(void)                 /* one call = one millisecond */
             mq[mq_w % 64u][3] = script[step].src;
             mq_w++;
             if (script[step].st == 0xF8 || script[step].st == 0xFA || script[step].st == 0xFB || script[step].st == 0xFC)
-                { rt_t[rt_w % RT_N] = fm1_ticks(); rt_b[rt_w % RT_N] = (uint8_t)script[step].st; rt_w++; }
+                { rt_t[rt_w % RT_N] = fm1_ticks(); rt_b[rt_w % RT_N] = (uint8_t)(script[step].src == 2 ? script[step].st & 0x7F : script[step].st); rt_w++; }
         } else if (script[step].btn >= 200) {
             host_rel |= 1u << (script[step].btn - 200);
             fm1_in.buttons &= ~(1u << (script[step].btn - 200));

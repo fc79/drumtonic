@@ -1,0 +1,25 @@
+# Drumtonic on the FM-1 following a MIDI clock (120 BPM, a step 125 ms): the swing plays (2026-12-07; until then only on
+# the internal clock). Pattern 1's fourth step (RS, channel 8) is 375 ms from the downbeat (at 1521) straight, 437 at
+# 75 %; the fifth, the next pair's first, is on its clock (500 ms).
+# (a first press only closes the opening; HOME twice: SETTINGS, ALGORITHM on CLOCK: EXT)
+50 btn 8
+200 btn 8
+250 btn 8
+300 enc 1 1
+400 btn 8
+410 expect 0 view
+500 enc 3 25
+510 expect 75 swing 0
+1000 clock 120 480
+1500 midi 0xFA 0 0
+1800 expect 4 hits
+1930 expect 4 hits
+1930 expect 2 playstep
+1970 expect 5 hits
+1970 expect 3 playstep
+2000 expect 3 playstep
+2040 expect 8 hits
+2040 expect 4 playstep
+3000 midi 0xFC 0 0
+3010 expect 0 run
+3100 end

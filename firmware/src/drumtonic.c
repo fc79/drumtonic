@@ -23,6 +23,8 @@ static void app_idle(void);
 #define LCD_IDLE app_idle
 #define APP_AUDIO_Q23 (!BOARD_SMK37)            /* the FM-1: the limiter's 24 bits to the codec, MASTER in them (fx.c) */
 #if !BOARD_SMK37
+static void save_idle(void);
+#define FL_IDLE save_idle                       /* a save while playing: MIDI in and out between its slices */
 #define APP_KEY_DOWN live_down                  /* the timer's key scan: a hit by hand started sooner (below) */
 #endif
 #include "platform.c"

@@ -1,0 +1,26 @@
+# Drumtonic on the FM-1 following a MIDI clock: the delay's time is the clock's (2026-12-07; until then TEMPO's). 3/16:
+# 563 ms at TEMPO's 80, 375 at the clock's 120, from the first quarter heard; the clock gone, it stays; 300 at 150;
+# CLOCK back to INT: TEMPO's again.
+# (a first press only closes the opening; TEMPO set on INT, on EXT its knob does nothing; HOME twice: SETTINGS, ALGORITHM on CLOCK: EXT)
+50 btn 8
+100 enc 2 -40
+200 btn 8
+250 btn 8
+300 enc 1 1
+400 btn 8
+410 expect 0 view
+500 expect 80 bpm
+500 expect 563 dlms
+1000 clock 120 240
+1800 expect 375 dlms
+3000 expect 375 dlms
+5900 expect 375 dlms
+7000 expect 375 dlms
+7500 clock 150 240
+9000 expect 300 dlms
+11000 expect 300 dlms
+11200 btn 8
+11250 btn 8
+11300 enc 1 1
+11400 expect 563 dlms
+11500 end

@@ -2,7 +2,7 @@
 /* Drumtonic's step sequencer on the FM-1: 32 patterns of 10 channels, up to 64 steps each, with the pattern's length,
  * rate and swing. A step is a bit: on, and accented. The clock
  * runs in the audio ISR (DRUM_BLOCK_HOOK -> seq_block), as on the SMK-37 (seq.c); with an external MIDI clock a step
- * is 6, 4, 3 or 8 clocks (1/16, 1/16T, 1/32, 1/8T), with no swing.
+ * is 6, 4, 3 or 8 clocks (1/16, 1/16T, 1/32, 1/8T), swung between the clocks.
  *
  *   seq_play(), seq_stop()          main loop: start from step 1 (a play list: at its cued row), stop
  *   seq_pattern(p)                  main loop: the next pattern; while playing it takes over when this one ends

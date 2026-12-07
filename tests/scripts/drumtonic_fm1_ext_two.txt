@@ -1,0 +1,49 @@
+# Drumtonic on the FM-1 with a MIDI clock from USB and another from the TRS jack at once: one is followed (2026-12-07;
+# until then their clocks added up, twice the tempo). The one followed stays until it is silent for half a second or,
+# stopped, until the other one's START or CONTINUE.
+# (a first press only closes the opening; HOME twice: SETTINGS, ALGORITHM on CLOCK: EXT)
+50 btn 8
+200 btn 8
+250 btn 8
+300 enc 1 1
+400 btn 8
+410 expect 0 view
+# (USB at 120 to 9000, TRS at 90 to 12000)
+1000 clock 120 384
+1007 tclock 90 396
+1900 expect 0 cktrs
+1900 expect 120 tempo
+# USB's START: 120, a step each 125 ms; TRS's START, CONTINUE and STOP while it plays: nothing
+2000 midi 0xFA 0 0
+2001 trs 0xFA 0 0
+2300 trs 0xFB 0 0
+2600 trs 0xFC 0 0
+3060 expect 1 run
+3060 expect 8 playstep
+3060 expect 0 cktrs
+3060 expect 120 tempo
+3100 midi 0xFC 0 0
+3150 expect 0 run
+# stopped, TRS's START: TRS, 90, a step each 167 ms; USB's clock goes on, not counted
+4000 trs 0xFA 0 0
+4100 expect 1 run
+4100 expect 1 cktrs
+5400 expect 8 playstep
+5400 expect 90 tempo
+5450 midi 0xFC 0 0
+5500 expect 1 run
+5600 trs 0xFC 0 0
+5650 expect 0 run
+# USB's START again, then its clock goes at 9000: TRS's from half a second later, the pattern goes on
+7000 midi 0xFA 0 0
+7100 expect 0 cktrs
+8900 expect 120 tempo
+9400 expect 0 cktrs
+9700 expect 1 cktrs
+9700 expect 1 run
+10800 expect 90 tempo
+# (USB started it: its STOP is still heard)
+10900 midi 0xFC 0 0
+11000 expect 0 run
+11000 expect 0 cktrs
+11100 end

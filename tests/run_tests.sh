@@ -36,6 +36,12 @@ run "Drumtonic, FM-1: a p-lock, knob motion, an LFO put on and taken off (expect
 run "Drumtonic, FM-1: a gliding lane's place taken by a ratchet's (a paste, playing): the glide stops there (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_lane_reuse.txt
 run "Drumtonic, FM-1: an external clock, the downbeat, the steps made ahead of the latency (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_clock.txt
 run "Drumtonic, FM-1: an external clock: STOP and START at once play on, STOP stops, CONTINUE goes on (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_ext_stop_start.txt
+run "Drumtonic, FM-1: an external clock: the swing plays (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_ext_swing.txt
+run "Drumtonic, FM-1: an external clock: swing, an odd length and a change of rate stay on the clock (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_ext_swing_odd.txt
+run "Drumtonic, FM-1: an external clock: CONTINUE before any START starts at the downbeat (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_ext_continue.txt
+run "Drumtonic, FM-1: an external clock: the delay's time is the clock's (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_ext_delay.txt
+run "Drumtonic, FM-1: an external clock: TEMPO shows the clock's, --- without one (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_ext_tempo.txt
+run "Drumtonic, FM-1: clocks from USB and TRS at once: one is followed (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_ext_two.txt
 run "Drumtonic, FM-1: a hit by hand started by the key scan, once; not with a button held (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_live_key.txt
 run "Drumtonic, FM-1: a button held alone shows its guide after 400 ms; let go sooner, a tap (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_guide_time.txt
 run "Drumtonic, FM-1: an LFO on TRIG starts its cycle at each hit of its channel; the SYNC knob SYNC TRIG FREE (expect)" sh tests/run_host.sh tests/scripts/drumtonic_fm1_lfo_trig.txt

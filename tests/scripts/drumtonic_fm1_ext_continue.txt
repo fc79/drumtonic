@@ -1,0 +1,29 @@
+# Drumtonic on the FM-1 following a MIDI clock: CONTINUE with no START since power-on (or since CLOCK went to EXT) is a
+# START: the next clock is the downbeat (2026-12-07; until then the first step was not played and all of it came a clock
+# early). After that CONTINUE goes on from where STOP left it.
+# (a first press only closes the opening; HOME twice: SETTINGS, ALGORITHM on CLOCK: EXT)
+50 btn 8
+200 btn 8
+250 btn 8
+300 enc 1 1
+400 btn 8
+410 expect 0 view
+1000 clock 120 480
+1500 midi 0xFB 0 0
+1510 expect 0 hits
+1580 expect 3 hits
+1580 expect 0 playstep
+1700 expect 1 playstep
+2080 expect 8 hits
+2080 expect 4 playstep
+2100 midi 0xFC 0 0
+2300 expect 0 run
+2600 midi 0xFB 0 0
+2500 expect 4 playstep
+2700 expect 5 playstep
+2700 expect 8 hits
+# (STOP came after the next clock was played, ahead of it: CONTINUE does not count it again, the sixth step's CH is 500 ms
+# later, as the time stopped; until 2026-12-07 a clock early)
+2757 expect 8 hits
+2790 expect 9 hits
+3100 end

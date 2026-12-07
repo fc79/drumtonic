@@ -273,6 +273,22 @@ static void quant_set(uint32_t pat, int32_t v)  /* QUANT to v %: the channel's; 
 static const uint8_t LFO_POS[3] = {LFO_SYNC, LFO_TRIG, LFO_FREE};
 static const char *const LFO_POS_N[3] = {"SYNC", "TRIG", "FREE"};
 static uint32_t lfo_pos(uint32_t sync) { return sync == LFO_SYNC ? 0u : sync == LFO_TRIG ? 1u : 2u; }
+static int32_t clk_bpm(void)                    /* CLOCK EXT: the tempo of the clock coming in, for the screen (0: none).
+                                                 * It stays until 0.6 off: one at 122.5 does not flicker */
+{
+    static int32_t shown;
+    float b, d;
+    if (!ck_on) return shown = 0;
+    b = fx_bpm();
+    d = b - (float)shown;
+    if (d > 0.6f || d < -0.6f) shown = (int32_t)(b + 0.5f);
+    return shown;
+}
+static uint8_t play_bpm(void)                   /* the tempo playing, as a song keeps it: TEMPO, or the clock's */
+{
+    int32_t v = set.ext ? clk_bpm() : 0;
+    return !v ? set.bpm : (uint8_t)(v < 40 ? 40 : v > 250 ? 250 : v);
+}
 static int32_t pref_get(const pref_t *r)
 {
     uint32_t ch = knob_ch(r) % DRUM_NCH, pat = cur_pat();
@@ -284,7 +300,7 @@ static int32_t pref_get(const pref_t *r)
         return (int32_t)(v != MOT_NONE ? v : mot_base(ch, prm));
     }
     case R_FX: return (int32_t)fx_get(kitx + X_FX, r->a);
-    case R_TEMPO: return set.bpm;
+    case R_TEMPO: return set.ext ? clk_bpm() : set.bpm;
     case R_SWING: return seq_song.p[pat].swing;
     case R_RATE: return seq_song.p[pat].rate;
     case R_LFO: return !l->used ? 0 : r->a == 0 ? l->rate : r->a == 1 ? l->shape : r->a == 2 ? l->depth : lfo_pos(l->sync);
@@ -302,7 +318,7 @@ static uint32_t pref_bar(const pref_t *r)       /* 0..127 for the bar under the 
     int32_t v = pref_get(r);
     switch (r->kind) {
     case R_FX: return (uint32_t)v * 127u / FX_P[r->a].max;
-    case R_TEMPO: return (uint32_t)(v - 40) * 127u / 210u;
+    case R_TEMPO: return v <= 40 ? 0u : v >= 250 ? 127u : (uint32_t)(v - 40) * 127u / 210u;   /* (a MIDI clock: any) */
     case R_SWING: return (uint32_t)(v - 50) * 127u / 25u;
     case R_RATE: return (uint32_t)v * 127u / 3u;
     case R_NREP: return (uint32_t)v * 127u / (NR_N - 1u);
@@ -387,7 +403,7 @@ static void pref_text(char *s, const pref_t *r)
         else if (FX_P[r->a].names) cat(s, FX_P[r->a].names[v]);
         else catn(s, v);
         break;
-    case R_TEMPO: catn(s, v); break;
+    case R_TEMPO: if (v) catn(s, v); else cat(s, "---"); break;   /* (CLOCK EXT, no clock in) */
     case R_SWING: cat(catn(s, v), "%"); break;
     case R_RATE: cat(s, RATE_N[v % SEQ_NRATE]); break;
     case R_NREP: cat(s, NR_NAME[(uint32_t)v % NR_N]); break;
@@ -510,6 +526,7 @@ static void pref_set(const pref_t *r, int32_t e)
         fx_apply();
         return;
     case R_TEMPO:
+        if (set.ext) { say("EXT CLOCK SETS TEMPO"); return; }   /* (TEMPO stays as it was, for INT) */
         v = set.bpm + e;
         set.bpm = (uint8_t)(v < 40 ? 40 : v > 250 ? 250 : v);
         seq.bpm = set.bpm;
@@ -762,12 +779,14 @@ enum { ROW_CLOCK, ROW_REC, ROW_CLEAR, ROW_FACTORY, ROW_CPU, ROW_VER, NROW };   /
 #if PERF_TEST                                   /* the timing build: SETTINGS > CPU, SEL opens the audio's times (perf.h) */
 static uint8_t pf_on, pf_page;                  /* the page open; 0 the voices, 1 the effects (ALGORITHM) */
 #endif
+static void song_tempo_now(const arr_t *a);
 static void list_value(int32_t d)               /* SETTINGS: ALGORITHM on the row */
 {
     if (ui.row == ROW_CLOCK) {
         if (seq.run) transport(0);
         set.ext = !set.ext;
         seq.ext = set.ext;
+        if (song_on >= 0) song_tempo_now(&arr[song_on]);   /* (back on INT, a song on: its tempo) */
     }
     if (ui.row == ROW_REC) set.rec_free = !set.rec_free;   /* GRID / FREE: a hit by hand with its micro timing */
     (void)d;
@@ -791,7 +810,6 @@ static void kit_follow(void);                   /* (below: each pattern's kit; P
 static struct { arr_slot_t s[ARR_ELMAX]; uint8_t n; } song_clip;   /* GLO's copy of an element */
 static arr_t *song_now(void) { return &arr[ui.song % ARR_NSONG]; }
 static void song_sync(void);
-static void song_tempo_now(const arr_t *a);
 static void song_move(arr_slot_t *d, const arr_slot_t *src, uint32_t n)   /* (overlapping: the chip has no memmove) */
 {
     uint32_t i;
@@ -821,7 +839,7 @@ static void song_put(uint32_t k, const arr_slot_t *e, uint32_t len, uint32_t ins
     }
     a->s[f].pat |= SEQ_EL;
     a->n = (uint8_t)(a->n - old + len);
-    if (!a->bpm) a->bpm = set.bpm;              /* (a song's tempo: the one playing as it gets its first element) */
+    if (!a->bpm) a->bpm = play_bpm();            /* (a song's tempo: the one playing as it gets its first element) */
     song_sync();
 }
 static void song_keys(const uint8_t *pl, uint32_t n)   /* the pattern keys' gesture: element chosen / a new one */
@@ -855,7 +873,7 @@ static void song_times(int32_t d)               /* ALGORITHM: the element's time
 static void song_tempo(int32_t d)               /* knob 1: the song's tempo */
 {
     arr_t *a = song_now();
-    int32_t v = (int32_t)(a->bpm ? a->bpm : set.bpm) + d;
+    int32_t v = (int32_t)(a->bpm ? a->bpm : play_bpm()) + d;
     uint8_t was = a->bpm;
     a->bpm = (uint8_t)(v < 40 ? 40 : v > 250 ? 250 : v);
     if (a->bpm == was) return;
@@ -1252,7 +1270,7 @@ static int sr_end(void)                         /* the pattern playing stays in 
     sr.on = 0;
     seq_ps_on = 0;
     if (sr_done_pattern() || sr_commit(1)) { a->n = sr.base; song_full(0); full = -1; }
-    if (a->n) a->bpm = set.bpm;
+    if (a->n) a->bpm = play_bpm();
     arr_dirty = 1;
     if (ui.el > arr_nel(song_now())) ui.el = (uint8_t)arr_nel(song_now());
     return full;
@@ -2369,7 +2387,7 @@ static void draw_song(void)
         cv_oy = -(int32_t)(half * LIST_STRIP);
         catn(cat(s, "SONG "), (int32_t)ui.song + 1);
         tx(8, 4, &FONT_SB, s, B_TXT, B_BG);
-        cat(catn(s, a->bpm ? a->bpm : seq.bpm), " BPM");
+        cat(catn(s, a->bpm ? a->bpm : play_bpm()), " BPM");
         tx(84, 6, &FONT_LB, s, B_SEC, B_BG);
         if (sel < n) catn(cat(catn(s, (int32_t)sel + 1), " / "), (int32_t)n);
         else cat(catn(s, (int32_t)n), " ROWS");
@@ -3036,7 +3054,7 @@ static uint32_t mid_hash(uint32_t meters)      /* meters: the hits' meters too (
         break;
     case V_SONG: {                              /* the song shown, its element chosen, its slots, the patterns' steps */
         const arr_t *a = &arr[ui.song % ARR_NSONG];
-        h = hsh(h, ui.song * 256u + ui.el); h = hsh(h, a->n * 4u + a->end); h = hsh(h, a->bpm ? a->bpm : seq.bpm);
+        h = hsh(h, ui.song * 256u + ui.el); h = hsh(h, a->n * 4u + a->end); h = hsh(h, a->bpm ? a->bpm : play_bpm());
         h = hsh(h, (uint32_t)(song_on + 1) << 24 | (uint32_t)seq.list_at << 16 | (uint32_t)seq.list_el << 8 | seq.list_round);
         h = hsh(h, seq_list_n() * 2u + seq.run);
         for (c = 0; c < a->n; c++) h = hsh(h, (uint32_t)a->s[c].pat << 24 | (uint32_t)a->s[c].rep << 16 | a->s[c].mute);

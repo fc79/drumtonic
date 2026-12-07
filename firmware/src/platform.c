@@ -142,11 +142,16 @@ static volatile uint32_t fm1_ms;                /* milliseconds since power-on (
 
 #define RING_PUBLISH() __asm__ volatile("" ::: "memory")
 /* the MIDI clock and transport in, as they arrive (the timer ISR: USB and the TRS jack): the byte and the TIMER4 time,
- * so the sequencer can lock to the clock and play ahead of it by the sound's latency (seq_fm1.c) */
+ * so the sequencer can lock to the clock and play ahead of it by the sound's latency (seq_fm1.c). From the TRS jack the
+ * byte has bit 7 clear: the sequencer follows one of the two */
 #define RT_N 32u
 static volatile uint32_t rt_t[RT_N], rt_w;
 static volatile uint8_t rt_b[RT_N];
 #define MIDI_RT_HOOK(b) do { rt_t[rt_w % RT_N] = fm1_ticks(); rt_b[rt_w % RT_N] = (uint8_t)(b); RING_PUBLISH(); rt_w++; } while (0)
+#if !BOARD_SMK37
+#define MIDI_RT_QUEUE 0                         /* (the FM-1 reads them there only, not in the MIDI ring: a full ring holds
+                                                 * USB back, and the clock with it) */
+#endif
 #include "libc.c"
 #include "lcd.c"
 #ifndef CV_MAX
@@ -432,7 +437,11 @@ static volatile uint8_t in_audio;
 void fm1_timer5_irq(void)
 {
     static uint32_t sub, owed, last, acc;
-    uint32_t t0 = fm1_ticks(), usb_due = sub % 5u == 0u;
+    uint32_t t0 = fm1_ticks(), late = t0 - last >= 250u * FM1_TICKS_PER_US, usb_due = sub % 5u == 0u || late;
+                                                /* late: ticks lost with the interrupts off (a save's slices, one tick
+                                                 * each ~0.5 ms): USB and the jack now. Until 2026-12-07 they waited
+                                                 * for the fifth tick, ~2.5 ms, so while a save was written USB audio
+                                                 * lost packets (one a ms) and MIDI came and went in lumps */
     fm1_timer5_ack();
     fm1_input_tick();
 #if !BOARD_SMK37
@@ -447,7 +456,7 @@ void fm1_timer5_irq(void)
     if (usb_due)
         owed |= 1u;
 #if FELUCCA_UART
-    if (sub % 5u == 2u)
+    if (sub % 5u == 2u || late)
         owed |= 2u;                             /* 2 kHz: <= ~7 bytes per call at 31250 baud */
 #endif
     if (++sub == 10u)

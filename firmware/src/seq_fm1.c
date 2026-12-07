@@ -56,6 +56,19 @@ static uint32_t ck_seen, ck_r, ck_q, ck_d, ck_lock;   /* ISR, the clock in: rt_ 
 static float ck_a, ck_e, ck_T = 919.0f;         /* (the last clock in, its filtered time, both from this block's
                                                  * frame on the DAC's time line; a clock, frames) */
 static uint8_t ck_ext;                          /* (following the clock at the last block) */
+static uint8_t ck_cold = 1;                     /* (no downbeat since power-on, the switch to EXT or START: CONTINUE is
+                                                 * START) */
+static int32_t ck_over;                         /* (at STOP, the clocks played ahead and not in yet: CONTINUE's first ones) */
+static volatile float ck_Tq;                    /* ISR -> main: a clock, frames, over the last quarters (0: none yet). The
+                                                 * delay's time (fx_bpm): ck_T moves at each clock, the echoes would waver */
+static float ck_qs, ck_as, ck_an;               /* (the quarter being measured, its filtered time so far; the quarters
+                                                 * before it at this tempo, their time and how many) */
+static uint32_t ck_qn;                          /* (its clocks) */
+#define CK_QUIET 22050.0f                       /* frames (0.5 s; a clock at 20 BPM is 0.125 s): the clock is gone */
+static uint8_t ck_trs, ck_lead;                 /* the one followed, the last one to START or CONTINUE: 0 USB, 1 the
+                                                 * TRS jack (ck_from) */
+static float ck_h = -1e6f;                      /* (its last clock or transport in, as ck_a) */
+static volatile uint8_t ck_on;                  /* ISR -> main: a clock is coming in, and ck_Tq is its tempo */
 
 static seq_song_t seq_song;
 static volatile struct {
@@ -158,7 +171,8 @@ static volatile uint16_t seq_ev[32];            /* ISR -> main: the hits played,
 static volatile uint32_t seq_ev_t[32];          /* (when each is heard, TIMER4) */
 static volatile uint32_t seq_ev_w;
 static uint32_t seq_ev_r;                       /* (main) */
-static uint32_t seq_pp, seq_bp, seq_ticks;   /* (ISR) the step pair's phase, the eighth's (tempo) */
+static uint32_t seq_pp, seq_bp, seq_ticks;   /* (ISR) the step pair's phase, the eighth's (tempo); a MIDI clock: the
+                                                 * clocks since the pair's start */
 static uint8_t seq_half, seq_clkph;
 
 static uint32_t seq_bit(const uint32_t *w, uint32_t st) { return w[st >> 5 & 1u] >> (st & 31u) & 1u; }
@@ -563,24 +577,68 @@ static void seq_clk_out(uint32_t n)             /* n MIDI clocks out, due when t
     while (n--) { seq_co_t[seq_co_w % SEQ_NCO] = t; RING_PUBLISH(); seq_co_w++; }
 }
 
+static uint32_t seq_off(float a, float b, float by) { return a > b * (1.0f + by) || a < b * (1.0f - by); }
+static void seq_ck_quarter(void)                /* a quarter of clocks measured: the delay's tempo. Near the ones before
+                                                 * (1.5 %: the jitter), their mean, 8 or so; else a new tempo, at once.
+                                                 * Given only when 0.15 % off (under 1 ms in an echo of 500) */
+{
+    if (seq_off(ck_qs * ck_an, ck_as, 0.015f)) ck_as = ck_an = 0.0f;
+    if (ck_an >= 8.0f) { ck_as *= 0.875f; ck_an *= 0.875f; }
+    ck_as += ck_qs;
+    ck_an += 1.0f;
+    if (seq_off(ck_as, ck_Tq * 24.0f * ck_an, 0.0015f)) ck_Tq = ck_as / (24.0f * ck_an);
+    ck_qn = 0;
+    ck_qs = 0.0f;
+    ck_on = 1;
+}
+static void ck_fresh(void) { ck_on = 0; ck_as = ck_an = 0.0f; }   /* (its tempo: from its next quarter alone) */
+static uint32_t ck_from(uint32_t trs, uint32_t b, float a)   /* USB and the TRS jack: is this one's b (at a) followed?
+                                                 * One at a time: until it is silent for 0.5 s or, while nothing plays
+                                                 * on a MIDI clock, until the other one's START or CONTINUE. Playing on
+                                                 * after the one that started it went silent: that one's transport too */
+{
+    uint32_t play = seq.ext && seq.run && (!seq.ended || seq.restart);
+    if (trs != ck_trs) {
+        if (a - ck_h < CK_QUIET && (b == 0xF8u || (play ? trs != ck_lead : b == 0xFCu))) return 0;
+        ck_trs = (uint8_t)trs;
+        ck_lock = 0;
+        ck_a = -1e6f;                           /* (its first clock: no gap to measure) */
+        ck_fresh();
+    }
+    if (b == 0xFAu || b == 0xFBu) ck_lead = (uint8_t)trs;
+    ck_h = a;
+    return 1;
+}
 static void seq_top(void);
 static void seq_rx(void)                        /* the clock and transport in since the last block: the filter */
 {
     while (ck_seen != rt_w) {
-        uint32_t i = ck_seen++ % RT_N, b = rt_b[i];
+        uint32_t i = ck_seen++ % RT_N, b = rt_b[i] | 0x80u;
         float a, d, e;
-        if (b == 0xFAu) {                       /* START: the next clock is the downbeat. Following a clock, START,
+        a = (float)(int32_t)(aud_F - seq_fr) - (float)SEQ_HALF + (float)(int32_t)(rt_t[i] - aud_t) * SEQ_FPT;
+        if (!ck_from(!(rt_b[i] & 0x80u), b, a)) continue;
+        if (b == 0xFAu || (b == 0xFBu && seq.ext && ck_cold)) {   /* START (or CONTINUE with nothing to go on from):
+                                                 * the next clock is the downbeat. Following a clock, START,
                                                  * CONTINUE and STOP act here, in the render they are first seen in and
                                                  * in their order (2026-11-25: until then the main loop did, often a
                                                  * render later) */
             ck_d = ck_r + 1u;
-            if (seq.ext) { seq_top(); seq.restart = 1; seq.run = 1; }
+            if (seq.ext) { seq_top(); seq.restart = 1; seq.run = 1; ck_cold = 1; }
             continue;
         }
-        if (b == 0xFBu) { ck_q = ck_r + 1u; if (seq.ext) seq.run = 1; continue; }   /* CONTINUE: on from the next clock */
-        if (b == 0xFCu) { if (seq.ext) seq.run = 0; continue; }
+        if (b == 0xFBu) {                       /* CONTINUE: on from the next clock not played */
+            if (seq.ext && !seq.run) { ck_q = ck_r + 1u + (uint32_t)ck_over; seq.run = 1; }
+            continue;
+        }
+        if (b == 0xFCu) {
+            if (seq.ext && seq.run) {
+                ck_over = (int32_t)(ck_q - ck_r) - 1;
+                ck_over = ck_over < 0 ? 0 : ck_over > 2 ? 2 : ck_over;
+                seq.run = 0;
+            }
+            continue;
+        }
         if (b != 0xF8u) continue;
-        a = (float)(int32_t)(aud_F - seq_fr) - (float)SEQ_HALF + (float)(int32_t)(rt_t[i] - aud_t) * SEQ_FPT;
         d = a - ck_a;                           /* (the gap since the last; e: against the filter's guess) */
         e = a - (ck_e + ck_T);
         ck_r++;
@@ -588,20 +646,59 @@ static void seq_rx(void)                        /* the clock and transport in si
         if (d < 150.0f || d > 12000.0f) {       /* (300 BPM is 367 frames a clock, 20 BPM 5512): a gap, start over */
             ck_lock = 0;
             ck_e = a;
+            ck_qn = 0;
+            ck_qs = 0.0f;
         } else if (ck_lock < 4u || e > 0.5f * ck_T || e < -0.5f * ck_T) {   /* locking (again): the tempo, the gaps */
             ck_T = ck_lock && ck_lock < 4u ? ck_T + (d - ck_T) * 0.5f : d;
             ck_lock = ck_lock < 4u ? ck_lock + 1u : 1u;
             ck_e = a;
+            ck_qn = 0;
+            ck_qs = 0.0f;
         } else {                                /* locked: the jitter (USB frames, the timer) smoothed out */
             ck_e += ck_T + e * 0.2f;
+            ck_qs += ck_T + e * 0.2f;
             ck_T += e * 0.02f;
+            if (++ck_qn >= 24u) seq_ck_quarter();
         }
     }
 }
 
-static void seq_ext(uint32_t tps)               /* following the clock: the clocks that are due, heard on time */
+static uint32_t seq_swing(void)                 /* the pattern's swing, %: the pair's second step (triplets never swung) */
 {
-    uint32_t n;
+    uint32_t rate = seq_song.p[seq.pat].rate % SEQ_NRATE;
+    return rate == RATE_16 || rate == RATE_32 ? seq_song.p[seq.pat].swing : 50u;
+}
+static uint32_t seq_tps(void) { return SEQ_TPS[seq_song.p[seq.pat].rate % SEQ_NRATE]; }
+static uint32_t seq_ticks_tps;                  /* (the tps seq_ticks was counted with) */
+static float seq_half_at;                       /* (where in the pair its second step began, clocks) */
+static uint32_t seq_ext_tps(void)               /* a MIDI clock: the pattern's tps. The RATE knob turned in a step: as far
+                                                 * into it as it was; past the new step's end, it ends on the next clock */
+{
+    uint32_t tps = seq_tps(), at = seq_half ? seq_ticks_tps : 0u, t = seq_ticks - at;
+    if (tps == seq_ticks_tps) return tps;
+    if (t >= tps) t = tps - 1u;
+    if (seq_half) seq_half_at += (float)tps - (float)at;
+    seq_ticks = t + (seq_half ? tps : 0u);      /* (in the second half seq_ticks >= the old tps: swing is 50 % or more) */
+    seq_ticks_tps = tps;
+    return tps;
+}
+static void seq_ext_half(void)                  /* a MIDI clock: the pair's second step, at swing % of its 2 * tps clocks
+                                                 * (between two clocks by seq_sub, the filter's; not locked: on a clock) */
+{
+    uint32_t tps = seq_ext_tps(), sw = seq_swing() * tps, to;
+    if (seq_half || ((float)seq_ticks + seq_sub) * 50.0f < (float)sw) return;
+    seq_half = 1;
+    seq_half_at = (float)sw / 50.0f;
+    seq_next();
+    to = seq_tps();                             /* (a pattern of another rate begins here, after an odd length: as far from
+                                                 * the straight step as this one, so its pair ends on the grid) */
+    seq_ticks += to - tps;
+    seq_half_at += (float)to - (float)tps;
+    seq_ticks_tps = to;
+}
+static void seq_ext(void)                       /* following the clock: the clocks that are due, heard on time */
+{
+    uint32_t n, tps;
     for (n = 0; n < 8u; n++) {                  /* (behind: catching up, 8 a block at most) */
         int32_t ahead = (int32_t)(ck_q - ck_r); /* (1: the clock still to come) */
         if (ahead > 0 && (ck_lock < 4u || (float)(ahead - 1) * ck_T > 800.0f ||
@@ -610,6 +707,8 @@ static void seq_ext(uint32_t tps)               /* following the clock: the cloc
         seq_sub = 0.0f;
         if (ck_q == ck_d) {                     /* the downbeat */
             ck_d = ck_q - 1u;
+            ck_cold = 0;
+            seq_half = 0;
             seq_clk_n = 0;
             seq_now_x = 0;
             seq_br_on = 0;
@@ -622,7 +721,13 @@ static void seq_ext(uint32_t tps)               /* following the clock: the cloc
             seq_fire(0);
         } else {
             seq_clk_n++;
-            if (++seq_ticks >= tps) { seq_ticks = 0; seq_next(); }
+            tps = seq_ext_tps();
+            seq_ticks++;
+            if (seq_half && seq_ticks >= 2u * tps) {   /* the next pair */
+                seq_ticks -= 2u * tps;          /* (0; 1 when that pattern's first step had no room: on the grid) */
+                seq_half = 0;
+                seq_next();
+            } else seq_ext_half();
             if (++seq_clkph >= 12u) { seq_clkph = 0; seq.eighths++; }
         }
         ck_q++;
@@ -634,14 +739,20 @@ static void seq_ext(uint32_t tps)               /* following the clock: the cloc
             sub = sub < 0.0f ? 0.0f : sub > 0.99f ? 0.99f : sub;
         }
         seq_sub = sub;
-        seq.frac = (uint8_t)(((float)seq_ticks + sub) * 255.0f / (float)tps);
+        seq_ext_half();
+        tps = seq_ext_tps();
+        {                                       /* (each step from 0 to 255, long or short, as on the internal clock) */
+            float w = seq_half ? seq_half_at : 0.0f, f = (seq_half ? 2.0f * (float)tps : (float)(seq_swing() * tps) / 50.0f) - w;
+            f = ((float)seq_ticks - w + sub) * 255.0f / (f < 1.0f ? 1.0f : f);
+            seq.frac = (uint8_t)(f < 0.0f ? 0.0f : f > 255.0f ? 255.0f : f);
+        }
     }
 }
 
 static void seq_run(void)
 {
-    uint32_t old, thr, k, rate = seq_song.p[seq.pat].rate % SEQ_NRATE, tps = SEQ_TPS[rate];
-    if (seq.ext != ck_ext) { ck_ext = seq.ext; ck_q = ck_r + 1u; }   /* (switched over: on from the next clock) */
+    uint32_t old, thr, k, tps = seq_tps();
+    if (seq.ext != ck_ext) { ck_ext = seq.ext; ck_q = ck_r + 1u; ck_cold = 1; }   /* (switched over: on from the next clock) */
     if (!seq.run) {                             /* (stopped: no late hit, ratchet or early hit waiting; a CONTINUE from
                                                  * a DAW goes on clean) */
         memset(seq_late, 0, sizeof seq_late);
@@ -672,7 +783,7 @@ static void seq_run(void)
         seq_br_on = 0;
         seq_bh_w = 0;                           /* (the history: this run's times only) */
         seq.frac = 0;
-        if (seq.ext) { ck_q = ck_d; seq_ext(tps); return; }   /* (the downbeat: the first clock after START) */
+        if (seq.ext) { ck_q = ck_d; seq_ext(); return; }   /* (the downbeat: the first clock after START) */
         seq.clk_out++;                          /* the first clock is the downbeat */
         seq_clk_out(1);
         memset(seq_pos, 0, sizeof seq_pos);
@@ -688,7 +799,7 @@ static void seq_run(void)
         memset(seq_rat_left, 0, sizeof seq_rat_left);
         return;
     }
-    if (seq.ext) { seq_ext(tps); return; }
+    if (seq.ext) { seq_ext(); return; }
     old = seq_bp;                               /* the tempo: MIDI clocks out (24 a quarter), the eighths */
     seq_bp += (uint32_t)seq.bpm * PAIR_PER_BPM;
     if (seq_bp < old) seq.eighths++;
@@ -698,8 +809,7 @@ static void seq_run(void)
         seq_clk_out((k + 12u - seq_clkph) % 12u);
         seq_clkph = (uint8_t)k;
     }
-    thr = rate == RATE_16 || rate == RATE_32 ? (uint32_t)seq_song.p[seq.pat].swing * PCT : 50u * PCT;   /* (triplets
-                                                 * are never swung) */
+    thr = seq_swing() * PCT;
     old = seq_pp;                               /* the steps: a pair as 2^32 */
     seq_pp += (uint32_t)((uint64_t)seq.bpm * PAIR_PER_BPM * 6u / tps);
     if (seq_pp < old) { seq_half = 0; seq_next(); }
@@ -772,6 +882,8 @@ static void seq_block(void)                     /* DRUM_BLOCK_HOOK: every 16 fra
     seq_nr_block();
     if (ck_a > -1e6f) ck_a -= 16.0f;            /* (from the next block's frame on) */
     if (ck_e > -1e6f) ck_e -= 16.0f;
+    if (ck_h > -1e6f) ck_h -= 16.0f;
+    if (ck_a < -CK_QUIET) ck_fresh();
     seq_fr += 16u;
 }
 

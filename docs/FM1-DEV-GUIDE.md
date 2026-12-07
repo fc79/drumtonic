@@ -296,7 +296,10 @@ Other load addresses: the SPL at `0x01C02000` **[stock]**; the update loader at 
 - The two cores share the cache, according to the platform's dual-core code. **[code]**, not checked further.
 - **While the flash is being erased or programmed, XIP is off.** Any code that runs then must be in RAM and must
   call nothing in flash, with interrupts off. The build checks the RAM section for calls. **[code]**
-- Cache size, its policy and the cost of a miss are **not known** (section 13).
+- **Cache size:** JieLi's SDK page for the AC79 family states a 32 KB instruction cache and a 32 KB data cache
+  ([fw-AC79_AIoT_SDK](https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK), the repository's headline, read 2026-11-30).
+  **[sdk]** It is the maker's figure for the family, not measured on an FM-1. Its policy and the cost of a miss
+  are **not known** (section 13).
 
 ### 3.4 The clock
 
@@ -843,7 +846,8 @@ Sources: 1-5, 7, 12, 15, 17, 19, 20 **[unit]**; 6, 8 **[host]**; 9-11, 13-14, 18
   3.7), so the stock firmware does not show that it works on an FM-1. **[stock]** **[inferred]** Never run
   here. Also open: whether it needs a clock or power switch set first, and whether the write guards see what the
   unit itself writes.
-- **The cache:** size, policy, the cost of a miss, how much XIP really costs against RAM code.
+- **The cache:** its policy, the cost of a miss, how much XIP really costs against RAM code. (Its size, by the
+  maker: 32 KB for code and 32 KB for data, section 3.3 **[sdk]**; not measured.)
 - **Which line `-O2` breaks** in the USB code.
 - **Cycle costs.** There are instruction counts and load percentages, but no table of what a multiply, a divide, a
   float operation or a flash read costs.

@@ -1,0 +1,53 @@
+# Drumtonic on the FM-1 following a MIDI clock: TEMPO on LIVE is the clock's (2026-12-07; until then the TEMPO set): ---
+# (0 here) until a quarter is heard and once the clock has been gone for half a second. The TEMPO knob then changes
+# nothing and says so; on INT it is the TEMPO set again (with a song on, the song's).
+# (a first press only closes the opening; HOME twice: SETTINGS, ALGORITHM on CLOCK: EXT)
+50 btn 8
+200 btn 8
+250 btn 8
+290 expect 120 tempo
+300 enc 1 1
+400 btn 8
+410 expect 0 view
+450 expect 0 tempo
+500 shot
+1000 clock 126 252
+1300 expect 0 tempo
+1900 expect 126 tempo
+2000 enc 2 -5
+2100 expect 126 tempo
+2100 expect 120 bpm
+2200 shot
+4500 shot
+# (a song written now takes the clock's tempo; cued, it gives it to TEMPO once CLOCK is INT)
+4600 btn 8
+4650 expect 7 view
+4700 keys 0x1
+4750 keys 0
+4800 expect 126 sbpm
+4850 enc 0 -1
+4900 btn 3
+4950 btn 8
+5000 btn 8
+5050 expect 0 view
+5050 expect 120 bpm
+5900 expect 126 tempo
+# (the last clock at 5980: gone at 6480)
+6400 expect 126 tempo
+6600 expect 0 tempo
+6700 enc 2 5
+6800 expect 120 bpm
+6900 shot
+# (slower and faster than TEMPO goes)
+7000 clock 30 48
+10900 expect 30 tempo
+12000 clock 290 290
+13500 expect 290 tempo
+13600 shot
+15000 expect 0 tempo
+15100 btn 8
+15150 btn 8
+15200 enc 1 1
+15300 expect 126 tempo
+15300 expect 126 bpm
+15400 end

@@ -148,6 +148,12 @@ static void fx_apply_rv(const uint8_t *x)       /* the reverb's part of a kit's 
 static const uint8_t *fx_rv_pend;              /* a kit's reverb settings the ISR brought while core 1 ran the reverb (a
                                                  * pattern's next kit): taken when it is done (fx_render) */
 #endif
+static float fx_bpm(void)                       /* the delay's tempo: TEMPO, or the MIDI clock's followed (seq_rx: its
+                                                 * last one while it is silent; TEMPO until the first quarter heard) */
+{
+    float q = ck_Tq;
+    return set.ext && q > 0.0f ? 60.0f * FX_SR / (24.0f * q) : (float)(set.bpm ? set.bpm : 120u);
+}
 static void fx_apply_x(const uint8_t *kx)       /* from a kit's kitx (the ISR: a pattern's next kit, app_fm1.c) */
 {
     const uint8_t *x = kx + X_FX;
@@ -158,7 +164,7 @@ static void fx_apply_x(const uint8_t *kx)       /* from a kit's kitx (the ISR: a
     else
 #endif
     fx_apply_rv(x);
-    ms = FX_BEATS[x[FX_DL_TIME] % 13u] * 60000.0f / (float)(set.bpm ? set.bpm : 120u);
+    ms = FX_BEATS[x[FX_DL_TIME] % 13u] * 60000.0f / fx_bpm();
     while (ms > (float)(FX_DLEN - 256u) / FX_SR * 1000.0f) ms *= 0.5f;   /* longer than the line: half of it */
     fx_p.dl_ms = ms;
     fx_p.tape = x[FX_DL_TAPE] > 0u;

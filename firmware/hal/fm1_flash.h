@@ -269,14 +269,21 @@ static int fl_erase4k(uint32_t off, uint32_t *took_us)
 
 #define FL_SLICE_US 400u                          /* a slice: the audio ISR (5.8 ms blocks) waits at most this */
 #define FL_SLICES 4000u                           /* then to the end in one go (an erase: ~50 ms worst) */
+#ifndef FL_IDLE
+#define FL_IDLE() ((void)0)                       /* the app's own short work between slices (the flash reads again) */
+#endif
 static int fl_sliced(uint32_t op, uint32_t off, const uint8_t *src, uint32_t n)   /* interrupts on between slices */
 {
-    uint32_t f = irq_save(), k = 0;
-    int rc = FL_FAR(fl_slice_ram)(op, off, src, n, FL_SLICE_US);
+    uint32_t f, k = 0;
+    int rc;
+    FL_IDLE();
+    f = irq_save();
+    rc = FL_FAR(fl_slice_ram)(op, off, src, n, FL_SLICE_US);
     irq_restore(f);
     while (rc == 1) {
         fm1_delay_us(20u);                        /* the interrupts waiting run now */
         fm1_wdt_feed();
+        FL_IDLE();
         f = irq_save();
         rc = FL_FAR(fl_slice_ram)(FLS_RESUME, off, src, n, ++k < FL_SLICES ? FL_SLICE_US : 0u);
         irq_restore(f);
@@ -286,7 +293,8 @@ static int fl_sliced(uint32_t op, uint32_t off, const uint8_t *src, uint32_t n) 
 static int fl_write_sliced(uint32_t off, const uint8_t *src_ram, uint32_t n)
 {
     while (n) {
-        uint32_t chunk = 256u - (off & 0xFFu);
+        uint32_t chunk = 128u - (off & 0x7Fu);    /* (half a page: its bytes go out before the slice's time starts, and
+                                                   * USB audio needs the interrupts back within 1 ms) */
         int rc;
         if (chunk > n) chunk = n;
         if ((rc = fl_sliced(FLS_PROG, off, src_ram, chunk)) != 0) return rc;

@@ -1,0 +1,34 @@
+# Drumtonic on the FM-1 following a MIDI clock: a pattern of an odd length with swing 75, then one at 1/32, in a list: P2
+# begins on a swung step, as late as one of its own steps is long, and its pair still ends on the grid. A round is
+# 6 + 48 clocks: P1 comes back after 54, 108 and 162 (1125 ms each), not a clock later at each second round.
+50 btn 8
+200 btn 8
+250 btn 8
+300 enc 1 1
+400 btn 8
+410 expect 0 view
+420 enc 3 25
+450 btn 11
+470 enc 0 -1
+500 enc 6 -15
+520 expect 1 len 0
+530 expect 75 swing 0
+550 btn 8
+600 keys 4
+650 keys 0
+700 btn 11
+740 enc 2 1
+760 enc 2 1
+780 expect 2 rate 1
+780 expect 16 len 1
+800 btn 8
+850 list 1x1 2x1
+1000 clock 120 480
+1500 midi 0xFA 0 0
+2630 expect 1 pat
+2645 expect 0 pat
+4880 expect 1 pat
+4895 expect 0 pat
+7130 expect 1 pat
+7145 expect 0 pat
+7200 end

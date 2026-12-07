@@ -880,7 +880,10 @@ static int host_probe(const char *name, const int *a, int n, int *got)   /* test
     else if (IS("kitswaps")) *got = kit_swaps;                          /* kits the ISR took as a pattern started */
     else if (IS("patkit")) *got = seq_song.p[A(0) % SEQ_NPAT].kit;   /* pattern: its kit + 1, 0 none */
     else if (IS("kitdirty")) *got = (int)kits_dirty() * 2 + (int)kit_differs(kit_cur);   /* some kit's edits * 2 + the one playing's */
+    else if (IS("dlms")) *got = (int)(fx_p.dl_ms + 0.5f);                /* the delay's time, ms */
     else if (IS("bpm")) *got = set.bpm;
+    else if (IS("tempo")) { const pref_t t = {R_TEMPO, 0}; *got = (int)pref_get(&t); }   /* as LIVE shows it: on EXT the clock's, 0 --- */
+    else if (IS("cktrs")) *got = ck_trs;                                /* the clock followed: 0 USB, 1 TRS */
     else if (IS("count")) { uint32_t i; *got = 0; for (i = 0; i < SEQ_NSTEP; i++) *got += seq_get(A(0), A(1), i) != 0; }   /* pattern channel: steps on */
     else if (IS("livereq")) *got = live_req[A(0) % DRUM_NCH];   /* channel: hits by hand the key scan started */
     else if (IS("trig")) *got = drum_req[A(0) % DRUM_NCH].seq;   /* channel: hits by hand the main loop started */
@@ -919,7 +922,7 @@ static int host_probe(const char *name, const int *a, int n, int *got)   /* test
 
 /* MIDI out, from the main loop and while the screen draws (app_idle): the sequencer's hits (channel 10) and, on the
  * internal clock, the clock, each when its sound is heard (seq_fm1.c) */
-static void midi_out_due(void)
+static void midi_out_due(void)                  /* (and between a save's slices: save_idle) */
 {
     uint32_t h;
     int32_t e;
@@ -933,10 +936,22 @@ static void midi_out_due(void)
     if (seq.run && !seq.ext)
         while (h--) midi_send(0xF8, 0, 0);
 }
+static void save_idle(void)                     /* FL_IDLE, between a save's slices: the notes in play on time, and leave
+                                                 * the MIDI ring (full, it held USB back: no clock in until the save's
+                                                 * end, then all of them at once, until 2026-12-07); not in a restore */
+{
+    uint8_t on = hit_t_on, pre = hit_pre;       /* (a key can save a kit: its own time and hit are not MIDI's) */
+    hit_t_on = hit_pre = 0;
+    if (!bk_busy()) midi_in();
+    hit_t_on = on;
+    hit_pre = pre;
+    midi_out_due();
+}
 
 static void app_main(void)
 {
     uint32_t cpu_t = 0;
+    float delay_bpm = 0.0f;
 
     if (!sets_load()) memcpy(set_saved, &set, sizeof set);   /* (as in the flash: an old format */
     if (set.fmt == 0xD2u && set.ch <= 8u) {     /* differs, so SAVE writes the new one) RS, CY, ALL: 2 places on */
@@ -979,13 +994,18 @@ static void app_main(void)
             store_sliced = 0;
         }
         if (save_req && !bk_busy() && (seq.run || quiet())) {   /* playing: the erases in slices, the sound goes on (store_sliced) */
-            store_sliced = seq.run;
+            store_sliced = seq.run || seq.ext;  /* (a DAW's START may come meanwhile) */
             ui_saved(save_all());
             store_sliced = 0;
         }
 
         midi_in();
         midi_out_due();
+        {                                       /* the clock's tempo, or CLOCK, changed: the delay's time (not with a kit
+                                                 * the ISR swapped in, not main's yet) */
+            float b = fx_bpm();
+            if (b != delay_bpm && kit_swaps == kit_swaps_seen) { delay_bpm = b; fx_apply(); }
+        }
 
         if (fm1_ms - cpu_t >= 1000u) {
             cpu_t = fm1_ms;

@@ -247,7 +247,7 @@ void EMU_EXPORT(emu_midi)(uint32_t st, uint32_t d1, uint32_t d2, uint32_t src)  
     mq[mq_w % 64u][3] = (uint8_t)src;
     mq_w++;
     if (st == 0xF8u || st == 0xFAu || st == 0xFBu || st == 0xFCu)
-        { rt_t[rt_w % RT_N] = fm1_ticks(); rt_b[rt_w % RT_N] = (uint8_t)st; rt_w++; }
+        { rt_t[rt_w % RT_N] = fm1_ticks(); rt_b[rt_w % RT_N] = (uint8_t)(src == 2u ? st & 0x7Fu : st); rt_w++; }
 }
 uint16_t *EMU_EXPORT(emu_screen)(void) { return fb; }   /* 240 x 240 RGB565 */
 uint32_t EMU_EXPORT(emu_screen_gen)(void) { return fb_gen; }

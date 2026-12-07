@@ -115,7 +115,7 @@ first pattern's kit at once) and PLAY starts it; playing, the song goes there wh
 row's pattern brings its kit, as in a chain. LOOP comes round to row 1; STOP stops after the last row (STOP is also
 sent to MIDI). On LIVE, `SONG 1` and `ROW 2/4` are where the kit was, the row's count is beside the pattern
 (`2/4`), and on its last pattern the next row's pattern shows instead (`>P2`) with the bar white. While a song is on,
-TEMPO on LIVE is the song's tempo. On a computer's clock, a song that ends with STOP goes silent but the steps keep
+TEMPO on LIVE is the song's tempo (with CLOCK on EXT, the clock's). On a computer's clock, a song that ends with STOP goes silent but the steps keep
 counting: a pattern or a chain picked then starts in time, when that silent pattern ends.
 
 **Leaving a song.** Pick a pattern by hand: a white key on LIVE (or a chain), or HOME + a white key from any page.
@@ -356,6 +356,9 @@ identity until a key or a button is pressed (that press only closes it).
 - **In**, over USB and the TRS jack: notes 36-45 on any channel play channels 1-10, and record with REC on.
 - **Out**, over USB: every hit the sequencer plays and every channel hit by hand, as notes 36-45 on channel 10,
   plus the clock (24 a quarter), START and STOP.
+- **Following a clock** (SETTINGS > CLOCK: EXT): the DAW starts and stops the FM-1. TEMPO on LIVE shows the clock's
+  tempo, or `---` when no clock comes in, and its knob changes nothing (`EXT CLOCK SETS TEMPO`). The swing and the
+  delay's time follow the clock. SAVE while playing does not disturb it.
 - **USB audio**: the computer sees the FM-1 as a 16-bit stereo audio input and records what it plays (its 24 bits
   rounded to 16 with dither), at full level whatever the MASTER knob says, about 9 ms late.
 - **Timing**, measured on a Mac: as the master, the FM-1 sends each clock and note when its sound leaves the jack
@@ -394,6 +397,7 @@ the last SAVE. You can keep it on the computer, put it back later, or send it to
 **From the browser.** Open the installer page in Chrome or Edge, go to the **Backup** tab and connect the FM-1 over
 USB.
 
+- **Close your DAW first**: if it sends the FM-1's MIDI back to it, the backup fails.
 - **Back up the FM-1**: press **Back up**. The saves are read in under a second, nothing on the FM-1 changes, and
   the browser asks where to save the file. The FM-1 shows BACKUP / SENT.
 - **Restore a backup**: press **Choose backup file**, or drop the file on the page. The page shows when the backup
